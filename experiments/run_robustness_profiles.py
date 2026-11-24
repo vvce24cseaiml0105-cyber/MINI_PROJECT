@@ -63,6 +63,8 @@ def main():
     ap.add_argument("--records-per-class", type=int, default=50)
     ap.add_argument("--candidates", type=int, default=10)
     ap.add_argument("--benign-ratio", type=float, default=1.0)
+    ap.add_argument("--attack-cap", type=int, default=None,
+                    help="max unique flows kept per attack class (random sample); default keeps all")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--n-boot", type=int, default=2000)
     ap.add_argument("--split", choices=[SPLIT_RANDOM, SPLIT_TEMPORAL], default=SPLIT_RANDOM,
@@ -78,7 +80,8 @@ def main():
     t0 = time.time()
 
     split, prep, sampling = prepare_split(args.csv, random_seed=args.seed, split=args.split,
-                                          benign_ratio=args.benign_ratio, gap_fraction=args.gap)
+                                          benign_ratio=args.benign_ratio, gap_fraction=args.gap,
+                                          attack_cap=args.attack_cap)
     trainer = IDSModelTrainer()
     trainer.train(split["X_train"], split["y_train"])
     y_pred = trainer.predict(split["X_test"])

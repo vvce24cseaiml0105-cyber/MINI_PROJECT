@@ -166,6 +166,7 @@ def prepare_split(
     benign_ratio: float = DEFAULT_BENIGN_RATIO,
     test_fraction: float = DEFAULT_TEST_SIZE,
     gap_fraction: float = 0.05,
+    attack_cap: Optional[int] = None,
 ):
     """
     Dataset + leakage-free preprocessing in one call, shared by the experiment scripts.
@@ -175,7 +176,7 @@ def prepare_split(
     if split not in (SPLIT_RANDOM, SPLIT_TEMPORAL):
         raise DatasetValidationError(f"Unknown split '{split}'.")
     df, sampling = build_experiment_dataset(csv_path, benign_ratio=benign_ratio, random_seed=random_seed,
-                                            keep_source_row=(split == SPLIT_TEMPORAL))
+                                            attack_cap=attack_cap, keep_source_row=(split == SPLIT_TEMPORAL))
     pipe = PreprocessingPipeline(random_seed=random_seed, test_size=test_fraction)
     if split == SPLIT_TEMPORAL:
         df, test_mask, info = temporal_partition(df, test_fraction=test_fraction, gap_fraction=gap_fraction)

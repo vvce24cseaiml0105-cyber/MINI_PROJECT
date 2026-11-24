@@ -15,8 +15,12 @@ RULE_EVIDENCE. Relationships that real flows do NOT satisfy were excluded, even 
 textbook definition suggests them:
 
   - Packet Length Mean == (fwd bytes + bwd bytes) / packets      violated in 72% of flows.
-    CICFlowMeter's value matches bytes / (packets + 1); the exact identity that holds is
-    Average Packet Size == Packet Length Mean * (N + 1) / N (rule S9).
+    CICFlowMeter counts the first forward packet twice in the flow-wide length statistics:
+    Packet Length Mean * (N + 1) - total bytes is always a whole number of bytes within
+    [Fwd Min, Fwd Max] (rule S15; 100% of flows whose byte totals are below 1e7, on all four
+    days checked), and Average Packet Size == Packet Length Mean * (N + 1) / N (rule S9).
+    Packet Length Mean == bytes / (N + 1) therefore only holds when that first packet
+    carries no payload (about half of flows).
   - Flow IAT Mean == Duration / (N - 1)                           violated in 1.9%
   - Fwd/Bwd IAT Total <= Flow Duration                            violated in 4.6% / 1.9%
   - Fwd/Bwd IAT Mean == IAT Total / (count - 1)                   violated in 14% / 19%
@@ -132,6 +136,21 @@ def _safe_div(a, b) -> np.ndarray:
         return np.where(b != 0, a / np.where(b == 0, 1, b), np.nan)
 
 
+def implied_first_packet_length(d: pd.DataFrame) -> np.ndarray:
+    """Packet Length Mean * (N + 1) - total bytes: the length CICFlowMeter double-counts."""
+    n = _v(d, F) + _v(d, B)
+    return _v(d, PMEAN) * (n + 1) - (_v(d, LF) + _v(d, LB))
+
+
+def _first_packet_ok(d: pd.DataFrame) -> np.ndarray:
+    scaled = np.abs(_v(d, PMEAN) * (_v(d, F) + _v(d, B) + 1))
+    # float32 storage of Packet Length Mean, and ~3 significant figures for values >= 1e7
+    tol = 0.01 + 3e-7 * scaled + np.where(scaled >= ROUNDED_MAGNITUDE, RTOL_ROUNDED * scaled, 0.0)
+    x = implied_first_packet_length(d)
+    return ((np.abs(x - np.round(x)) <= tol)
+            & (x >= _v(d, FMIN) - tol) & (x <= _v(d, FMAX) + tol))
+
+
 def _rate_rule(numer: Callable[[pd.DataFrame], np.ndarray], rate_col: str, rtol: float):
     def check(df):
         dur = _v(df, DUR)
@@ -172,26 +191,48 @@ RULES: List[Rule] = [
                     & _le(_v(d, BMIN) * _v(d, B), _v(d, LB)) & _le(_v(d, LB), _v(d, BMAX) * _v(d, B)))),
     Rule("S7", "size", "Max Packet Length == max(Fwd Max, Bwd Max)", (PMAX, FMAX, BMAX),
          lambda d: (_all(d), _close(_v(d, PMAX), np.maximum(_v(d, FMAX), _v(d, BMAX))))),
-    Rule("S8", "size", "Min Packet Length == min(Fwd Min, Bwd Min) when bwd packets > 0; "
-         "Min <= Packet Length Mean <= Max", (B, PMIN, PMAX, PMEAN, FMIN, BMIN),
+    Rule("S8", "size", "Min Packet Length == min(Fwd Min, Bwd Min) (== Fwd Min when there are no bwd "
+         "packets); Min <= Packet Length Mean <= Max", (B, PMIN, PMAX, PMEAN, FMIN, BMIN),
          lambda d: (_all(d),
-                    np.where(_v(d, B) > 0, _close(_v(d, PMIN), np.minimum(_v(d, FMIN), _v(d, BMIN))), True)
+                    np.where(_v(d, B) > 0, _close(_v(d, PMIN), np.minimum(_v(d, FMIN), _v(d, BMIN))),
+                             _close(_v(d, PMIN), _v(d, FMIN)))
                     & _ordered(_v(d, PMIN), _v(d, PMEAN), _v(d, PMAX)))),
     Rule("S9", "size", "Average Packet Size == Packet Length Mean * (N + 1) / N  (CICFlowMeter convention)",
          (AVG_SIZE, PMEAN, F, B),
          lambda d: (_all(d), _close(_v(d, AVG_SIZE),
                                     _v(d, PMEAN) * _safe_div(_v(d, F) + _v(d, B) + 1, _v(d, F) + _v(d, B)),
                                     atol=1e-3))),
+    Rule("S15", "size", "Packet Length Mean * (N + 1) - total bytes is a whole number of bytes within "
+         "[Fwd Min, Fwd Max]  (CICFlowMeter counts the first fwd packet twice)",
+         (PMEAN, F, B, LF, LB, FMIN, FMAX),
+         lambda d: (_all(d), _first_packet_ok(d))),
     Rule("S10", "size", "Packet Length Variance == Packet Length Std ** 2", (PVAR, PSTD),
          lambda d: (_all(d), _close(_v(d, PVAR), _v(d, PSTD) ** 2, atol=1e-2))),
-    Rule("S11", "size", "Fwd Packet Length Std == 0 when there is at most one fwd packet", (F, FSTD),
-         lambda d: (_v(d, F) <= 1, _v(d, FSTD) == 0)),
-    Rule("S12", "header", "Fwd and Bwd Header Length are >= 0", ("Fwd Header Length", "Bwd Header Length"),
-         lambda d: (_all(d), (_v(d, "Fwd Header Length") >= 0) & (_v(d, "Bwd Header Length") >= 0))),
+    Rule("S11", "size", "Packet Length Std of a direction == 0 when it has at most one packet",
+         (F, B, FSTD, BSTD),
+         lambda d: ((_v(d, F) <= 1) | (_v(d, B) <= 1),
+                    np.where(_v(d, F) <= 1, _v(d, FSTD) == 0, True)
+                    & np.where(_v(d, B) <= 1, _v(d, BSTD) == 0, True))),
+    Rule("S12", "header", "Fwd and Bwd Header Length are integers >= 0", ("Fwd Header Length", "Bwd Header Length"),
+         lambda d: (_all(d), _is_int(_v(d, "Fwd Header Length")) & (_v(d, "Fwd Header Length") >= 0)
+                    & _is_int(_v(d, "Bwd Header Length")) & (_v(d, "Bwd Header Length") >= 0))),
+    Rule("S13", "size", "Byte totals and min/max packet lengths are whole numbers of bytes",
+         (LF, LB, FMAX, FMIN, BMAX, BMIN, PMAX, PMIN),
+         lambda d: (_all(d), np.logical_and.reduce([_is_int(_v(d, c)) for c in
+                                                   (LF, LB, FMAX, FMIN, BMAX, BMIN, PMAX, PMIN)]))),
+    Rule("S14", "size", "A direction with exactly one packet has Min == Max == its byte total",
+         (F, B, LF, LB, FMIN, FMAX, BMIN, BMAX),
+         lambda d: ((_v(d, F) == 1) | (_v(d, B) == 1),
+                    np.where(_v(d, F) == 1, (_v(d, FMIN) == _v(d, FMAX)) & (_v(d, FMAX) == _v(d, LF)), True)
+                    & np.where(_v(d, B) == 1, (_v(d, BMIN) == _v(d, BMAX)) & (_v(d, BMAX) == _v(d, LB)), True))),
 
     # ---- timing (microseconds)
     Rule("T1", "timing", "Flow Duration >= 0", (DUR,),
          lambda d: (_all(d), _v(d, DUR) >= 0)),
+    Rule("T7", "timing", "Flow Duration, Fwd IAT Total and Flow IAT Max are whole microseconds",
+         (DUR, "Fwd IAT Total", "Flow IAT Max"),
+         lambda d: (_all(d), _is_int(_v(d, DUR)) & _is_int(_v(d, "Fwd IAT Total"))
+                    & _is_int(_v(d, "Flow IAT Max")))),
     Rule("T2", "timing", "Flow IAT Min <= Mean <= Max", ("Flow IAT Min", "Flow IAT Mean", "Flow IAT Max"),
          lambda d: (_all(d), _ordered(_v(d, "Flow IAT Min"), _v(d, "Flow IAT Mean"), _v(d, "Flow IAT Max")))),
     Rule("T3", "timing", "Fwd IAT Min <= Mean <= Max <= Total (when fwd packets >= 2)",
@@ -202,9 +243,11 @@ RULES: List[Rule] = [
          (B, "Bwd IAT Min", "Bwd IAT Mean", "Bwd IAT Max", "Bwd IAT Total"),
          lambda d: (_v(d, B) >= 2, _ordered(_v(d, "Bwd IAT Min"), _v(d, "Bwd IAT Mean"), _v(d, "Bwd IAT Max"))
                     & _le(_v(d, "Bwd IAT Max"), _v(d, "Bwd IAT Total")))),
-    Rule("T5", "timing", "Fwd IAT statistics are 0 when there is at most one fwd packet",
-         (F, "Fwd IAT Total", "Fwd IAT Max"),
-         lambda d: (_v(d, F) <= 1, (_v(d, "Fwd IAT Total") == 0) & (_v(d, "Fwd IAT Max") == 0))),
+    Rule("T5", "timing", "IAT Total and Max of a direction are 0 when it has at most one packet",
+         (F, B, "Fwd IAT Total", "Fwd IAT Max", "Bwd IAT Total", "Bwd IAT Max"),
+         lambda d: ((_v(d, F) <= 1) | (_v(d, B) <= 1),
+                    np.where(_v(d, F) <= 1, (_v(d, "Fwd IAT Total") == 0) & (_v(d, "Fwd IAT Max") == 0), True)
+                    & np.where(_v(d, B) <= 1, (_v(d, "Bwd IAT Total") == 0) & (_v(d, "Bwd IAT Max") == 0), True))),
     Rule("T6", "timing", "Active Min <= Mean <= Max and Idle Min <= Mean <= Max",
          ("Active Min", "Active Mean", "Active Max", "Idle Min", "Idle Mean", "Idle Max"),
          lambda d: (_all(d), _ordered(_v(d, "Active Min"), _v(d, "Active Mean"), _v(d, "Active Max"))

@@ -18,7 +18,8 @@ def consistent_flow() -> pd.Series:
     fwd packet sizes [60, 100, 120, 120], bwd [200, 400], duration 1 s."""
     F, B, LF, LB, dur = 4, 2, 400, 600, 1_000_000
     N = F + B
-    pmean = (LF + LB) / (N + 1)            # CICFlowMeter convention
+    first_fwd = 60                          # CICFlowMeter counts the first fwd packet twice
+    pmean = (LF + LB + first_fwd) / (N + 1)
     return pd.Series({
         "Destination Port": 22,
         "Flow Duration": dur,
@@ -106,6 +107,11 @@ def test_nonfinite_value_in_applicable_rule_fails():
     ({"Max Packet Length": 500}, "S7"),
     ({"Min Packet Length": 50}, "S8"),
     ({"Average Packet Size": 150}, "S9"),
+    ({"Packet Length Mean": 1000 / 7}, "S15"),          # implies a 0-byte first packet, below Fwd Min 60
+    ({"Packet Length Mean": 1130 / 7}, "S15"),          # implies a 130-byte first packet, above Fwd Max 120
+    ({"Packet Length Mean": (1060 + 0.5) / 7}, "S15"),  # implies a fractional first packet
+    ({"Total Length of Fwd Packets": 400.5}, "S13"),
+    ({"Flow Duration": 1_000_000.5}, "T7"),
     ({"Packet Length Variance": 2600}, "S10"),
     ({"Fwd Header Length": -5}, "S12"),
     ({"Flow Duration": -1}, "T1"),
@@ -123,6 +129,24 @@ def test_each_rule_detects_its_violation(changes, rule):
     for k, v in changes.items():
         flow[k] = v
     assert status(flow)[rule] == STATUS_FAIL
+
+
+def test_single_packet_direction_rules():
+    flow = consistent_flow()
+    flow["Total Backward Packets"] = 1          # one bwd packet, but min 200 != max 400 != bytes 600
+    st = status(flow)
+    assert st["S14"] == STATUS_FAIL
+    assert st["S11"] == STATUS_FAIL              # bwd std must be 0
+    assert st["T5"] == STATUS_FAIL               # bwd IAT must be 0
+
+
+def test_min_packet_equals_fwd_min_without_bwd():
+    flow = consistent_flow()
+    for c in ["Total Backward Packets", "Total Length of Bwd Packets", "Bwd Packet Length Max",
+              "Bwd Packet Length Min", "Bwd Packet Length Mean", "Bwd Packet Length Std"]:
+        flow[c] = 0
+    flow["Min Packet Length"] = 0                # should equal Fwd Min (60) when there is no bwd traffic
+    assert status(flow)["S8"] == STATUS_FAIL
 
 
 def test_bwd_stats_must_be_zero_without_bwd_packets():

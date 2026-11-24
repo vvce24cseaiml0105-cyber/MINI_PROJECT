@@ -92,9 +92,22 @@ with c_exp2:
     with col_s2:
         n_candidates = st.slider("Number of Candidates", min_value=5, max_value=50, value=20, step=5)
 
-col_q1, col_q0, col_q2 = st.columns([1, 1, 2])
+col_q1, col_qm, col_q0, col_q2 = st.columns([1, 1, 1, 2])
 with col_q1:
     pert_seed = st.number_input("Perturbation Seed", value=42, step=1)
+with col_qm:
+    perturbation_mode = st.selectbox(
+        "Apply candidate value",
+        options=["single", "coupled"],
+        format_func=lambda x: "Single feature only" if x == "single"
+        else "Coupled (keep flow consistent)",
+        help=(
+            "Single changes only the selected feature. Coupled sets the selected feature to the "
+            "same candidate value and adjusts the features that depend on it so the flow stays "
+            "consistent (e.g. a new duration also rescales the four rate features). The audit "
+            "log lists every extra feature changed and an overall input-change size."
+        ),
+    )
 with col_q0:
     dependency_level = st.selectbox(
         "Dependency checks",
@@ -149,11 +162,12 @@ if st.button("⚡ Execute Controlled Perturbations", type="primary", use_contain
             confidence_tolerance=conf_tol,
             confidence_scale=conf_scale,
             dependency_level=dependency_level,
+            perturbation_mode=perturbation_mode,
         )
         st.session_state["last_single_exp_result"] = exp_result
         mean_ers_str = f"{exp_result['mean_ers']:.4f}" if exp_result["mean_ers"] is not None else "N/A"
         st.session_state.experiment_log.append(
-            f"Perturbed '{target_feature}' on instance #{test_idx} ({dependency_level} checks): "
+            f"Perturbed '{target_feature}' on instance #{test_idx} ({perturbation_mode}, {dependency_level} checks): "
             f"Preserved={exp_result['preserved_count']}/{exp_result['valid_count']} ({format_rate(exp_result['preservation_rate'])}), "
             f"Mean ERS={mean_ers_str}."
         )
@@ -187,7 +201,9 @@ if "last_single_exp_result" in st.session_state:
         with d3:
             st.metric("Dependency Pass Rate", format_rate(res["dependency_pass_rate"]))
         st.caption(
-            f"Feature group: **{res.get('feature_group', 'other')}** · Dependency level: **{_lvl}**. "
+            f"Feature group: **{res.get('feature_group', 'other')}** · "
+            f"Candidate values applied: **{res.get('perturbation_mode', 'single')}** · "
+            f"Dependency level: **{_lvl}**. "
             + ("Dependency failures are excluded from the valid set."
                if _lvl == "enhanced" else
                "Dependency failures are shown for reference but do not affect validity at the basic level.")
@@ -279,7 +295,9 @@ if "last_single_exp_result" in st.session_state:
     st.markdown("#### 📋 Complete Perturbation Candidates Audit Log")
     rec_table = pd.DataFrame(res["perturbation_records"])
     display_cols = [
-        "perturbed_value", "is_valid", "basic_valid", "dependency_valid", "dependency_introduced",
+        "perturbed_value", "realized_value", "coupled_feasible", "n_coupled_changes", "coupled_changes",
+        "input_change_norm",
+        "is_valid", "basic_valid", "dependency_valid", "dependency_introduced",
         "invalid_reason", "original_pred",
         "perturbed_pred", "prediction_preserved",
         "original_proba_attack", "perturbed_proba_attack", "abs_prob_change",

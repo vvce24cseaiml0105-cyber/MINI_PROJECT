@@ -114,3 +114,45 @@ def test_unknown_dependency_level_rejected(setup):
     X, exp = setup
     with pytest.raises(PerturbationError):
         _run(exp, X, "Flow Duration", "strict")
+
+
+# ---------- coupled (dependency-preserving) perturbation ----------
+
+from src.perturbation import MODE_SINGLE, MODE_COUPLED
+
+
+def test_coupled_duration_passes_enhanced_checks(setup):
+    X, exp = setup
+    single = _run(exp, X, "Flow Duration", DEPENDENCY_ENHANCED, perturbation_mode=MODE_SINGLE)
+    coupled = _run(exp, X, "Flow Duration", DEPENDENCY_ENHANCED, perturbation_mode=MODE_COUPLED)
+    assert single["valid_count"] == 0
+    assert coupled["valid_count"] == coupled["basic_valid_count"] > 0
+    assert coupled["perturbation_mode"] == MODE_COUPLED
+    for r in coupled["perturbation_records"]:
+        if r["basic_valid"]:
+            assert r["n_coupled_changes"] == 4          # the four rate features
+            assert r["coupled_feasible"] is True
+
+
+def test_coupled_and_single_share_target_values(setup):
+    """Matched design: both modes draw the same candidate values for the target feature."""
+    X, exp = setup
+    single = _run(exp, X, "Total Fwd Packets", DEPENDENCY_BASIC, perturbation_mode=MODE_SINGLE)
+    coupled = _run(exp, X, "Total Fwd Packets", DEPENDENCY_BASIC, perturbation_mode=MODE_COUPLED)
+    assert [r["perturbed_value"] for r in single["perturbation_records"]] == \
+           [r["perturbed_value"] for r in coupled["perturbation_records"]]
+
+
+def test_input_change_norm_larger_for_coupled(setup):
+    X, exp = setup
+    single = _run(exp, X, "Flow Duration", DEPENDENCY_BASIC, perturbation_mode=MODE_SINGLE)
+    coupled = _run(exp, X, "Flow Duration", DEPENDENCY_BASIC, perturbation_mode=MODE_COUPLED)
+    for a, b in zip(single["perturbation_records"], coupled["perturbation_records"]):
+        if a["basic_valid"] and a["perturbed_value"] != a["original_value"]:
+            assert b["input_change_norm"] >= a["input_change_norm"] > 0
+
+
+def test_unknown_mode_rejected(setup):
+    X, exp = setup
+    with pytest.raises(PerturbationError):
+        _run(exp, X, "Flow Duration", DEPENDENCY_BASIC, perturbation_mode="joint")

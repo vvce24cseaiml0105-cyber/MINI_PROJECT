@@ -15,12 +15,17 @@ from src.confidence_validator import (
     tolerance_key, margin_tolerance_key, validate_tolerances, validate_margin_tolerances,
     SCALE_PROBABILITY, SCALE_MARGIN,
 )
+from src.coupled_perturbation import coupled_perturb
 from src.network_constraints import (
     evaluate_rules, validate_perturbation, feature_group, STATUS_FAIL,
 )
 
 DEPENDENCY_BASIC = "basic"
 DEPENDENCY_ENHANCED = "enhanced"
+
+# How a candidate value is applied to the flow
+MODE_SINGLE = "single"     # change only the target feature
+MODE_COUPLED = "coupled"   # change the target and adjust dependent features (coupled_perturbation)
 
 
 
@@ -43,6 +48,9 @@ class PerturbationExperiment:
         self.training_df = training_df
         self.constraints = feature_constraints or FEATURE_CONSTRAINTS
         self.feature_names = list(model_trainer.feature_names_)
+        # Per-feature training std, used to express input-change size in comparable units
+        scale = training_df.reindex(columns=self.feature_names).std(ddof=0)
+        self.feature_scale_ = scale.where((scale > 0) & np.isfinite(scale), 1.0).fillna(1.0)
 
     def generate_candidate_values(
         self,
@@ -133,6 +141,7 @@ class PerturbationExperiment:
         confidence_scale: str = SCALE_PROBABILITY,
         margin_tolerances: Sequence[float] = MARGIN_TOLERANCES,
         dependency_level: str = DEPENDENCY_BASIC,
+        perturbation_mode: str = MODE_SINGLE,
     ) -> Dict[str, Any]:
         """
         Conducts perturbation experiment for a single record and single target feature.
@@ -161,6 +170,8 @@ class PerturbationExperiment:
             only_preserve_predictions     -> valid, label kept
             otherwise                     -> valid
         """
+        if perturbation_mode not in (MODE_SINGLE, MODE_COUPLED):
+            raise PerturbationError(f"Unknown perturbation_mode '{perturbation_mode}'.")
         if dependency_level not in (DEPENDENCY_BASIC, DEPENDENCY_ENHANCED):
             raise PerturbationError(f"Unknown dependency_level '{dependency_level}'.")
         if confidence_scale not in (SCALE_PROBABILITY, SCALE_MARGIN):
@@ -222,6 +233,11 @@ class PerturbationExperiment:
                     "basic_valid": False,
                     "dependency_valid": None,
                     "dependency_introduced": None,
+                    "realized_value": None,
+                    "coupled_feasible": None,
+                    "coupled_changes": None,
+                    "n_coupled_changes": None,
+                    "input_change_norm": None,
                     "invalid_reason": basic_reason,
                     "perturbed_pred": None,
                     "perturbed_proba_attack": None,
@@ -235,9 +251,24 @@ class PerturbationExperiment:
                 continue
 
             # Construct perturbed feature vector
-            perturbed_record = baseline_record.copy()
-            perturbed_record[feature_name] = c_val
+            if perturbation_mode == MODE_COUPLED:
+                cp = coupled_perturb(baseline_record, feature_name, c_val)
+                perturbed_record = cp.record
+                coupled_fields = {
+                    "realized_value": cp.realized_value,
+                    "coupled_feasible": cp.feasible,
+                    "coupled_changes": ",".join(cp.changed_features),
+                    "n_coupled_changes": len(cp.changed_features),
+                    "coupled_note": cp.note,
+                }
+            else:
+                perturbed_record = baseline_record.copy()
+                perturbed_record[feature_name] = c_val
+                coupled_fields = {"realized_value": float(c_val), "coupled_feasible": None,
+                                  "coupled_changes": "", "n_coupled_changes": 0}
             perturbed_df = pd.DataFrame([perturbed_record])[self.feature_names]
+            delta = (perturbed_df.iloc[0].astype(float) - baseline_df.iloc[0].astype(float)).abs()
+            coupled_fields["input_change_norm"] = float((delta / self.feature_scale_).sum())
 
             # 2. Enhanced (cross-feature) dependency check, differential against the original
             dep = validate_perturbation(baseline_df, perturbed_df, original_status=orig_rule_status)
@@ -257,6 +288,7 @@ class PerturbationExperiment:
                 "basic_valid": True,
                 "dependency_valid": dep.valid,
                 "dependency_introduced": ",".join(dep.introduced),
+                **coupled_fields,
                 "invalid_reason": reason,
                 "perturbed_pred": pert_pred,
                 "perturbed_proba_attack": float(pert_proba[1]),
@@ -308,6 +340,7 @@ class PerturbationExperiment:
             "feature_group": group,
             "strategy": strategy,
             "dependency_level": dependency_level,
+            "perturbation_mode": perturbation_mode,
             "original_value": orig_val,
             "original_pred": orig_pred,
             "original_proba_attack": float(orig_proba[1]),

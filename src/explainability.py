@@ -40,6 +40,27 @@ class SHAPExplainerManager:
             return float(ev[0])
         return float(ev)
 
+    def extract_shap_matrix(self, frame: pd.DataFrame) -> np.ndarray:
+        """
+        SHAP values for every row of `frame` in one call: array of shape (n_rows, n_features)
+        for the Attack class. TreeExplainer is exact and row-independent, so each row equals
+        extract_shap_vector_for_sample on that row.
+        """
+        X = frame[self.feature_names]
+        if len(X) == 0:
+            return np.empty((0, len(self.feature_names)))
+        raw = self.explainer.shap_values(X)
+        if isinstance(raw, list):
+            arr = np.asarray(raw[1] if len(raw) >= 2 else raw[0])
+        elif isinstance(raw, np.ndarray) and raw.ndim == 3:
+            arr = raw[:, :, 1] if raw.shape[2] >= 2 else raw[:, :, 0]
+        else:
+            arr = np.asarray(raw)
+        arr = np.asarray(arr, dtype=float).reshape(len(X), -1)
+        if arr.shape[1] != len(self.feature_names):
+            raise ERSError(f"SHAP matrix width {arr.shape[1]} != {len(self.feature_names)} features")
+        return arr
+
     def extract_shap_vector_for_sample(
         self,
         sample: Union[pd.Series, pd.DataFrame, np.ndarray],

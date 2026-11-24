@@ -17,7 +17,8 @@ from src.confidence_validator import (
 )
 from src.coupled_perturbation import coupled_perturb
 from src.network_constraints import (
-    evaluate_rules, validate_perturbation, feature_group, STATUS_FAIL,
+    evaluate_rules, validate_perturbation, feature_group, STATUS_FAIL, STATUS_NA,
+    DependencyCheck,
 )
 
 DEPENDENCY_BASIC = "basic"
@@ -207,27 +208,27 @@ class PerturbationExperiment:
         )
 
         group = feature_group(feature_name)
-        perturbation_records: List[Dict[str, Any]] = []
+        common_base = {
+            "feature_name": feature_name,
+            "feature_group": group,
+            "original_value": orig_val,
+            "original_pred": orig_pred,
+            "original_proba_attack": float(orig_proba[1]),
+            "original_margin": orig_margin,
+        }
 
+        # Pass 1: basic check and construction of every perturbed flow
+        slots: List[Optional[Dict[str, Any]]] = []          # finished records (basic-invalid)
+        pending: List[Tuple[int, Dict[str, Any], pd.Series]] = []   # (slot index, fields, flow)
         for c_val in candidate_values:
-            common = {
-                "feature_name": feature_name,
-                "feature_group": group,
-                "original_value": orig_val,
-                "perturbed_value": c_val,
-                "original_pred": orig_pred,
-                "original_proba_attack": float(orig_proba[1]),
-                "original_margin": orig_margin,
-            }
-
-            # 1. Basic (per-feature) domain check
+            common = {**common_base, "perturbed_value": c_val}
             basic_valid, basic_reason = validate_feature_value_constraint(
                 feature_name=feature_name,
                 value=c_val,
                 constraints_dict=self.constraints,
             )
             if not basic_valid:
-                perturbation_records.append({
+                slots.append({
                     **common,
                     "is_valid": False,
                     "basic_valid": False,
@@ -250,11 +251,10 @@ class PerturbationExperiment:
                 })
                 continue
 
-            # Construct perturbed feature vector
             if perturbation_mode == MODE_COUPLED:
                 cp = coupled_perturb(baseline_record, feature_name, c_val)
                 perturbed_record = cp.record
-                coupled_fields = {
+                fields = {
                     "realized_value": cp.realized_value,
                     "coupled_feasible": cp.feasible,
                     "coupled_changes": ",".join(cp.changed_features),
@@ -264,46 +264,62 @@ class PerturbationExperiment:
             else:
                 perturbed_record = baseline_record.copy()
                 perturbed_record[feature_name] = c_val
-                coupled_fields = {"realized_value": float(c_val), "coupled_feasible": None,
-                                  "coupled_changes": "", "n_coupled_changes": 0}
-            perturbed_df = pd.DataFrame([perturbed_record])[self.feature_names]
-            delta = (perturbed_df.iloc[0].astype(float) - baseline_df.iloc[0].astype(float)).abs()
-            coupled_fields["input_change_norm"] = float((delta / self.feature_scale_).sum())
+                fields = {"realized_value": float(c_val), "coupled_feasible": None,
+                          "coupled_changes": "", "n_coupled_changes": 0}
+            slots.append(None)
+            pending.append((len(slots) - 1, {**common, **fields}, perturbed_record))
 
-            # 2. Enhanced (cross-feature) dependency check, differential against the original
-            dep = validate_perturbation(baseline_df, perturbed_df, original_status=orig_rule_status)
-            is_valid = dep.valid if dependency_level == DEPENDENCY_ENHANCED else True
-            reason = "None" if is_valid else dep.reason()
+        # Pass 2: one batched call each for rules, model and SHAP over all basic-valid flows
+        if pending:
+            P = pd.DataFrame([p[2] for p in pending]).reset_index(drop=True)[self.feature_names]
+            base_row = baseline_df.iloc[0].astype(float)
+            change_norm = ((P.astype(float) - base_row).abs() / self.feature_scale_).sum(axis=1).to_numpy()
 
-            # 3. Model prediction, SHAP and ERS (for every basic-valid candidate)
-            pert_pred = int(self.model_trainer.predict(perturbed_df)[0])
-            pert_proba = self.model_trainer.predict_proba(perturbed_df)[0]
-            pert_margin = float(self.model_trainer.predict_margin(perturbed_df)[0])
-            pert_shap_vec = self.shap_manager.extract_shap_vector_for_sample(perturbed_record)
-            ers_result = compute_ers(orig_shap_vec, pert_shap_vec)
+            status = evaluate_rules(P)
+            orig_failed = (orig_rule_status == STATUS_FAIL).reindex(status.columns).to_numpy()
+            introduced_mask = (status.to_numpy() == STATUS_FAIL) & ~orig_failed
+            na_mask = status.to_numpy() == STATUS_NA
+            rule_ids = list(status.columns)
 
-            perturbation_records.append({
-                **common,
-                "is_valid": is_valid,
-                "basic_valid": True,
-                "dependency_valid": dep.valid,
-                "dependency_introduced": ",".join(dep.introduced),
-                **coupled_fields,
-                "invalid_reason": reason,
-                "perturbed_pred": pert_pred,
-                "perturbed_proba_attack": float(pert_proba[1]),
-                "perturbed_margin": pert_margin,
-                "prediction_preserved": pert_pred == orig_pred,
-                **evaluate_confidence(
-                    orig_pred, pert_pred, float(orig_proba[1]), float(pert_proba[1]), tolerances,
-                    original_margin=orig_margin, perturbed_margin=pert_margin,
-                    margin_tolerances=m_tolerances,
-                ),
-                "ers": ers_result["ers"],
-                "l1_distance": ers_result["l1_distance"],
-                "magnitude": ers_result["magnitude"],
-                "perturbed_shap_vec": pert_shap_vec.tolist(),
-            })
+            preds = np.asarray(self.model_trainer.predict(P)).astype(int)
+            probas = np.asarray(self.model_trainer.predict_proba(P))[:, 1]
+            margins = self.model_trainer.predict_margin(P)
+            shap_mat = self.shap_manager.extract_shap_matrix(P)
+
+            for j, (slot, fields, _) in enumerate(pending):
+                dep = DependencyCheck(
+                    valid=not introduced_mask[j].any(),
+                    introduced=[rule_ids[k] for k in np.flatnonzero(introduced_mask[j])],
+                    pre_existing=list(baseline_violations),
+                    not_checked=[rule_ids[k] for k in np.flatnonzero(na_mask[j])],
+                )
+                is_valid = dep.valid if dependency_level == DEPENDENCY_ENHANCED else True
+                pert_pred, pert_p1, pert_margin = int(preds[j]), float(probas[j]), float(margins[j])
+                ers_result = compute_ers(orig_shap_vec, shap_mat[j])
+                slots[slot] = {
+                    **fields,
+                    "is_valid": is_valid,
+                    "basic_valid": True,
+                    "dependency_valid": dep.valid,
+                    "dependency_introduced": ",".join(dep.introduced),
+                    "input_change_norm": float(change_norm[j]),
+                    "invalid_reason": "None" if is_valid else dep.reason(),
+                    "perturbed_pred": pert_pred,
+                    "perturbed_proba_attack": pert_p1,
+                    "perturbed_margin": pert_margin,
+                    "prediction_preserved": pert_pred == orig_pred,
+                    **evaluate_confidence(
+                        orig_pred, pert_pred, float(orig_proba[1]), pert_p1, tolerances,
+                        original_margin=orig_margin, perturbed_margin=pert_margin,
+                        margin_tolerances=m_tolerances,
+                    ),
+                    "ers": ers_result["ers"],
+                    "l1_distance": ers_result["l1_distance"],
+                    "magnitude": ers_result["magnitude"],
+                    "perturbed_shap_vec": shap_mat[j].tolist(),
+                }
+
+        perturbation_records: List[Dict[str, Any]] = slots  # type: ignore[assignment]
 
         valid = [r for r in perturbation_records if r["is_valid"]]
         attempted_count = len(perturbation_records)

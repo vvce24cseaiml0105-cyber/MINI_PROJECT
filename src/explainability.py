@@ -24,6 +24,11 @@ class SHAPExplainerManager:
         self.feature_names = list(feature_names)
         self.explainer = shap.TreeExplainer(self.model)
         self._explanation_cache: Dict[str, np.ndarray] = {}
+        # With shap 0.53 + xgboost 3.x, TreeExplainer.expected_value is only logit(base_score)
+        # until the first shap_values() call, after which it becomes the true mean margin.
+        # Run one throwaway explanation so expected_value_ is the value SHAP values sum against.
+        self.explainer.shap_values(pd.DataFrame(np.zeros((1, len(self.feature_names))),
+                                                columns=self.feature_names))
         self.expected_value_ = self._extract_expected_value()
 
     def _extract_expected_value(self) -> float:
@@ -88,6 +93,15 @@ class SHAPExplainerManager:
             )
 
         return vec
+
+    def additivity_gap(self, sample: Union[pd.Series, pd.DataFrame, np.ndarray], model_margin: float) -> float:
+        """
+        |sum(SHAP) + expected_value - model margin| for one sample. TreeExplainer is exact,
+        so this should be at floating-point level (~1e-5 for float32 models); a larger gap
+        means the explanation does not describe the model output it claims to.
+        """
+        vec = self.extract_shap_vector_for_sample(sample)
+        return float(abs(vec.sum() + self.expected_value_ - float(model_margin)))
 
     def explain_instance(
         self,

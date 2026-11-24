@@ -23,6 +23,13 @@ ERS_DEFINITION_TITLE = "Operational ERS Definition — Normalised SHAP Explanati
 # predict_proba outputs are treated as model scores, not calibrated probabilities.
 CONFIDENCE_TOLERANCES = (0.01, 0.02, 0.05)
 
+# Tolerances on |margin' - margin|, the raw attack log-odds (same scale as TreeExplainer SHAP).
+# Added because predict_proba saturates near 0/1 for this model, so probability tolerances
+# barely discriminate (pilot on Tuesday test candidates: >=98.5% of label-kept candidates
+# pass 0.01). Round values; that pilot showed ~71% / 87% / 98.5% passing 0.1 / 0.25 / 0.5.
+# Final experiments should re-check this on training records, not the evaluation set.
+MARGIN_TOLERANCES = (0.1, 0.25, 0.5)
+
 # Key features identified in the research synopsis for targeted perturbation analysis
 SYNOPSIS_KEY_FEATURES = [
     "Destination Port",

@@ -185,3 +185,76 @@ def test_custom_tolerance_added_to_profile(experiment):
                                             confidence_tolerance=0.1)
     assert 0.1 in res["confidence_tolerances"]
     assert any(r.get(tolerance_key(0.1)) is not None for r in res["perturbation_records"] if r["is_valid"])
+
+
+# ---------- Log-odds (margin) scale ----------
+
+from src.confidence_validator import margin_tolerance_key, validate_margin_tolerances
+
+MTOLS = (0.1, 0.25, 0.5)
+
+
+def test_margin_scale_discriminates_when_probability_saturates():
+    # margin 9.0 -> 9.4: probability moves ~4e-5 (passes 0.01) but log-odds moves 0.4
+    m0, m1 = 9.0, 9.4
+    p0, p1 = 1 / (1 + np.exp(-m0)), 1 / (1 + np.exp(-m1))
+    r = evaluate_confidence(1, 1, p0, p1, TOLS, original_margin=m0, perturbed_margin=m1,
+                            margin_tolerances=MTOLS)
+    assert r[tolerance_key(0.01)] is True
+    assert r["abs_margin_change"] == pytest.approx(0.4)
+    assert r[margin_tolerance_key(0.1)] is False
+    assert r[margin_tolerance_key(0.25)] is False
+    assert r[margin_tolerance_key(0.5)] is True
+
+
+def test_margin_fields_none_without_margins():
+    r = evaluate_confidence(1, 1, 0.9, 0.9, TOLS, margin_tolerances=MTOLS)
+    assert r["margin_change"] is None
+    assert all(r[margin_tolerance_key(t)] is None for t in MTOLS)
+
+
+def test_margin_label_flip_fails():
+    r = evaluate_confidence(0, 1, 0.49, 0.51, TOLS, original_margin=-0.04, perturbed_margin=0.04,
+                            margin_tolerances=MTOLS)
+    assert not any(r[margin_tolerance_key(t)] for t in MTOLS)
+
+
+def test_margin_tolerances_allow_values_above_one_and_empty():
+    assert validate_margin_tolerances([2.0, 0.5]) == [0.5, 2.0]
+    assert validate_margin_tolerances([]) == []
+    with pytest.raises(PerturbationError):
+        validate_margin_tolerances([0.0])
+    with pytest.raises(PerturbationError):
+        evaluate_confidence(1, 1, 0.5, 0.5, TOLS, original_margin=float("inf"), perturbed_margin=0.0)
+
+
+def test_profile_has_rows_for_both_scales():
+    recs = [{"is_valid": True, "ers": 0.9,
+             **evaluate_confidence(1, 1, 0.99, 0.99, TOLS, original_margin=5.0, perturbed_margin=5.2,
+                                   margin_tolerances=MTOLS)}]
+    prof = build_confidence_profile(recs, TOLS, MTOLS)
+    scales = [row["scale"] for row in prof]
+    assert scales == [None] + ["probability"] * 3 + ["log-odds"] * 3
+    by = {(row["scale"], row["tolerance"]): row for row in prof}
+    assert by[("log-odds", 0.1)]["n_eligible"] == 0
+    assert by[("log-odds", 0.25)]["n_eligible"] == 1
+
+
+def test_experiment_margin_filter(experiment):
+    df, exp = experiment
+    res = exp.run_single_feature_experiment(df.iloc[3], "Flow Duration", strategy="bounded_numeric",
+                                            n_candidates=30, confidence_tolerance=0.25,
+                                            confidence_scale="log-odds")
+    key = margin_tolerance_key(0.25)
+    expected = [r["ers"] for r in res["perturbation_records"] if r["is_valid"] and r[key]]
+    assert res["ers_scores"] == expected
+    for r in res["perturbation_records"]:
+        if r["is_valid"]:
+            assert r["abs_margin_change"] == pytest.approx(abs(r["perturbed_margin"] - r["original_margin"]))
+            assert 1 / (1 + np.exp(-r["perturbed_margin"])) == pytest.approx(r["perturbed_proba_attack"], abs=1e-5)
+
+
+def test_unknown_scale_rejected(experiment):
+    df, exp = experiment
+    with pytest.raises(PerturbationError):
+        exp.run_single_feature_experiment(df.iloc[0], "Flow Duration", confidence_scale="percent")

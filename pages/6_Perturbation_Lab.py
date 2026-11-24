@@ -11,8 +11,8 @@ import plotly.express as px
 import plotly.graph_objects as go
 
 from src.ui_helpers import apply_theme, render_header, render_empty_state, get_dark_plotly_layout
-from src.config import PALETTE, SYNOPSIS_KEY_FEATURES, CONFIDENCE_TOLERANCES
-from src.confidence_validator import tolerance_key
+from src.config import PALETTE, SYNOPSIS_KEY_FEATURES, CONFIDENCE_TOLERANCES, MARGIN_TOLERANCES
+from src.confidence_validator import tolerance_key, margin_tolerance_key
 from src.validation import find_matching_feature, format_rate
 from src.perturbation import PerturbationExperiment
 from src.report_generator import export_perturbations_csv
@@ -95,11 +95,14 @@ col_q1, col_q2 = st.columns(2)
 with col_q1:
     pert_seed = st.number_input("Perturbation Seed", value=42, step=1)
 with col_q2:
-    _filter_options = ["valid", "label"] + [f"conf:{t}" for t in CONFIDENCE_TOLERANCES]
+    _filter_options = (["valid", "label"]
+                       + [f"conf:{t}" for t in CONFIDENCE_TOLERANCES]
+                       + [f"margin:{t}" for t in MARGIN_TOLERANCES])
     _filter_labels = {
         "valid": "All domain-valid candidates",
         "label": "Label preserved",
         **{f"conf:{t}": f"Label preserved + |ΔP(attack)| ≤ {t:g}" for t in CONFIDENCE_TOLERANCES},
+        **{f"margin:{t}": f"Label preserved + |Δlog-odds| ≤ {t:g}" for t in MARGIN_TOLERANCES},
     }
     qualifying_filter = st.selectbox(
         "Candidates counted in headline ERS",
@@ -107,13 +110,15 @@ with col_q2:
         index=1,
         format_func=lambda k: _filter_labels[k],
         help=(
-            "ΔP is the change in the model's attack score (predict_proba). It is a model score, "
-            "not a calibrated probability. The profile table below always shows every tolerance "
-            "on the same candidate pool."
+            "ΔP is the change in the model's attack score (predict_proba), a model score rather "
+            "than a calibrated probability. Δlog-odds is the change in the raw model output, the "
+            "scale SHAP values sum to; it stays informative when P(attack) is saturated near 0 or 1. "
+            "The profile table below always shows every tolerance on the same candidate pool."
         ),
     )
 only_pres = qualifying_filter != "valid"
-conf_tol = float(qualifying_filter.split(":")[1]) if qualifying_filter.startswith("conf:") else None
+conf_tol = float(qualifying_filter.split(":")[1]) if ":" in qualifying_filter else None
+conf_scale = "log-odds" if qualifying_filter.startswith("margin:") else "probability"
 
 st.markdown("<br/>", unsafe_allow_html=True)
 
@@ -127,6 +132,7 @@ if st.button("⚡ Execute Controlled Perturbations", type="primary", use_contain
             random_seed=pert_seed,
             only_preserve_predictions=only_pres,
             confidence_tolerance=conf_tol,
+            confidence_scale=conf_scale,
         )
         st.session_state["last_single_exp_result"] = exp_result
         mean_ers_str = f"{exp_result['mean_ers']:.4f}" if exp_result["mean_ers"] is not None else "N/A"
@@ -156,7 +162,8 @@ if "last_single_exp_result" in st.session_state:
     _tol = res.get("confidence_tolerance")
     st.caption(
         f"Headline ERS uses {res['qualifying_count']} qualifying candidates "
-        + (f"(label preserved and |ΔP(attack)| ≤ {_tol:g})." if _tol is not None else ".")
+        + ((f"(label preserved and |Δlog-odds| ≤ {_tol:g})." if res.get("confidence_scale") == "log-odds"
+            else f"(label preserved and |ΔP(attack)| ≤ {_tol:g}).") if _tol is not None else ".")
     )
     ers_m1, ers_m2, ers_m3 = st.columns(3)
     with ers_m1:
@@ -198,11 +205,13 @@ if "last_single_exp_result" in st.session_state:
         st.caption(
             "Each row filters the same domain-valid candidates. Eligibility (how many candidates "
             "survive) and robustness (ERS on survivors) are shown separately. ERS is N/A when no "
-            "candidate is eligible. ΔP is a model score change, not a calibrated probability."
+            "candidate is eligible. ΔP is a model score change, not a calibrated probability; "
+            "Δlog-odds is the change in the raw model output."
         )
         _fmt = lambda v: "N/A" if v is None else f"{v:.4f}"
         prof_df = pd.DataFrame([
             {
+                "Scale": row.get("scale") or "—",
                 "Filter": row["filter"],
                 "Valid (pool)": row["n_valid"],
                 "Label kept": row["n_label_kept"],
@@ -225,6 +234,8 @@ if "last_single_exp_result" in st.session_state:
         "perturbed_pred", "prediction_preserved",
         "original_proba_attack", "perturbed_proba_attack", "abs_prob_change",
         *[tolerance_key(t) for t in res.get("confidence_tolerances", [])],
+        "original_margin", "perturbed_margin", "abs_margin_change",
+        *[margin_tolerance_key(t) for t in res.get("margin_tolerances", [])],
         "l1_distance", "magnitude", "ers",
     ]
     display_cols = [c for c in display_cols if c in rec_table.columns]

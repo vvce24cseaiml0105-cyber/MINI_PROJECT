@@ -7,12 +7,13 @@ from typing import List, Dict, Any, Optional, Tuple, Union, Sequence
 import numpy as np
 import pandas as pd
 
-from src.config import FEATURE_CONSTRAINTS, SYNOPSIS_KEY_FEATURES, CONFIDENCE_TOLERANCES
+from src.config import FEATURE_CONSTRAINTS, SYNOPSIS_KEY_FEATURES, CONFIDENCE_TOLERANCES, MARGIN_TOLERANCES
 from src.validation import validate_feature_value_constraint, normalize_column_name, PerturbationError, safe_rate
 from src.ers import compute_ers
 from src.confidence_validator import (
     evaluate_confidence, empty_confidence_fields, build_confidence_profile,
-    tolerance_key, validate_tolerances,
+    tolerance_key, margin_tolerance_key, validate_tolerances, validate_margin_tolerances,
+    SCALE_PROBABILITY, SCALE_MARGIN,
 )
 
 
@@ -122,6 +123,8 @@ class PerturbationExperiment:
         only_preserve_predictions: bool = True,
         confidence_tolerance: Optional[float] = None,
         confidence_tolerances: Sequence[float] = CONFIDENCE_TOLERANCES,
+        confidence_scale: str = SCALE_PROBABILITY,
+        margin_tolerances: Sequence[float] = MARGIN_TOLERANCES,
     ) -> Dict[str, Any]:
         """
         Conducts perturbation experiment for a single record and single target feature.
@@ -135,18 +138,24 @@ class PerturbationExperiment:
            `confidence_tolerances` (same candidate pool for each, see confidence_validator).
 
         Qualifying candidates for the headline ERS statistics:
-            confidence_tolerance set      -> valid, label kept, |dP(attack)| <= tolerance
+            confidence_tolerance set      -> valid, label kept, confidence change <= tolerance
+                                             on `confidence_scale` ("probability" or "log-odds")
             only_preserve_predictions     -> valid, label kept
             otherwise                     -> valid
         """
+        if confidence_scale not in (SCALE_PROBABILITY, SCALE_MARGIN):
+            raise PerturbationError(f"Unknown confidence_scale '{confidence_scale}'.")
         tolerances = list(confidence_tolerances)
+        m_tolerances = list(margin_tolerances)
         if confidence_tolerance is not None:
-            tolerances.append(confidence_tolerance)
+            (tolerances if confidence_scale == SCALE_PROBABILITY else m_tolerances).append(confidence_tolerance)
         tolerances = validate_tolerances(tolerances)
+        m_tolerances = validate_margin_tolerances(m_tolerances)
         # Baseline original prediction
         baseline_df = pd.DataFrame([baseline_record])[self.feature_names]
         orig_pred = int(self.model_trainer.predict(baseline_df)[0])
         orig_proba = self.model_trainer.predict_proba(baseline_df)[0]
+        orig_margin = float(self.model_trainer.predict_margin(baseline_df)[0])
         orig_val = float(baseline_record[feature_name])
 
         # Baseline SHAP explanation
@@ -192,7 +201,9 @@ class PerturbationExperiment:
                     "perturbed_pred": None,
                     "perturbed_proba_attack": None,
                     "prediction_preserved": False,
-                    **empty_confidence_fields(tolerances),
+                    "original_margin": orig_margin,
+                    "perturbed_margin": None,
+                    **empty_confidence_fields(tolerances, m_tolerances),
                     "ers": None,
                     "l1_distance": None,
                     "magnitude": None,
@@ -209,6 +220,7 @@ class PerturbationExperiment:
             # Model prediction check
             pert_pred = int(self.model_trainer.predict(perturbed_df)[0])
             pert_proba = self.model_trainer.predict_proba(perturbed_df)[0]
+            pert_margin = float(self.model_trainer.predict_margin(perturbed_df)[0])
             is_preserved = (pert_pred == orig_pred)
 
             if is_preserved:
@@ -233,8 +245,12 @@ class PerturbationExperiment:
                 "perturbed_pred": pert_pred,
                 "perturbed_proba_attack": float(pert_proba[1]),
                 "prediction_preserved": is_preserved,
+                "original_margin": orig_margin,
+                "perturbed_margin": pert_margin,
                 **evaluate_confidence(
-                    orig_pred, pert_pred, float(orig_proba[1]), float(pert_proba[1]), tolerances
+                    orig_pred, pert_pred, float(orig_proba[1]), float(pert_proba[1]), tolerances,
+                    original_margin=orig_margin, perturbed_margin=pert_margin,
+                    margin_tolerances=m_tolerances,
                 ),
                 "ers": ers_result["ers"],
                 "l1_distance": ers_result["l1_distance"],
@@ -247,7 +263,8 @@ class PerturbationExperiment:
 
         # Filter qualifying results for robustness analysis
         if confidence_tolerance is not None:
-            conf_key = tolerance_key(float(confidence_tolerance))
+            conf_key = (tolerance_key if confidence_scale == SCALE_PROBABILITY
+                        else margin_tolerance_key)(float(confidence_tolerance))
             qualifying = [r for r in perturbation_records if r["is_valid"] and r[conf_key]]
         elif only_preserve_predictions:
             qualifying = [r for r in perturbation_records if r["is_valid"] and r["prediction_preserved"]]
@@ -266,6 +283,7 @@ class PerturbationExperiment:
             "original_value": orig_val,
             "original_pred": orig_pred,
             "original_proba_attack": float(orig_proba[1]),
+            "original_margin": orig_margin,
             "original_shap_vector": orig_shap_vec.tolist(),
             "attempted_count": attempted_count,
             "invalid_count": invalid_count,
@@ -279,7 +297,9 @@ class PerturbationExperiment:
             "median_ers": median_ers,
             "std_ers": std_ers,
             "confidence_tolerance": confidence_tolerance,
+            "confidence_scale": confidence_scale,
             "confidence_tolerances": tolerances,
-            "confidence_profile": build_confidence_profile(perturbation_records, tolerances),
+            "margin_tolerances": m_tolerances,
+            "confidence_profile": build_confidence_profile(perturbation_records, tolerances, m_tolerances),
             "perturbation_records": perturbation_records,
         }

@@ -82,6 +82,17 @@ class IDSModelTrainer:
         X_aligned = X[self.feature_names_]
         return self.model.predict_proba(X_aligned)
 
+    def predict_margin(self, X: pd.DataFrame) -> np.ndarray:
+        """
+        Raw attack-class margin (log-odds) for each row, read directly from the booster
+        rather than recomputed as logit(predict_proba), which loses precision when the
+        probability saturates near 0 or 1. This is the same scale as TreeExplainer SHAP values.
+        """
+        if self.model is None:
+            raise ModelNotTrainedError("Model has not been trained yet.")
+        X_aligned = X[self.feature_names_]
+        return np.asarray(self.model.predict(X_aligned, output_margin=True), dtype=float).reshape(-1)
+
     def save_model_artifact(self, filepath: Optional[Path] = None) -> Path:
         """
         Saves model safely in native XGBoost JSON format.

@@ -67,3 +67,7 @@ Thumbs.db
 # Baseline model artifact (small) is tracked for reproducibility
 !artifacts/xgboost_ids_model.json
 !artifacts/xgboost_ids_model.meta.json
+
+# Experiment outputs
+reports/*/
+reports/*.parquet

@@ -1,0 +1,255 @@
+"""
+Constrained feature perturbation engine, domain validation,
+and prediction preservation testing for XAI-IDS.
+"""
+
+from typing import List, Dict, Any, Optional, Tuple, Union
+import numpy as np
+import pandas as pd
+
+from src.config import FEATURE_CONSTRAINTS, SYNOPSIS_KEY_FEATURES
+from src.validation import validate_feature_value_constraint, normalize_column_name, PerturbationError
+from src.ers import compute_ers
+
+
+class PerturbationExperiment:
+    """
+    Executes controlled feature perturbations on a baseline network flow instance,
+    validates domain plausibility constraints, runs the fixed XGBoost classifier,
+    verifies prediction preservation, and computes SHAP explanations and ERS.
+    """
+
+    def __init__(
+        self,
+        model_trainer,
+        shap_manager,
+        training_df: pd.DataFrame,
+        feature_constraints: Optional[Dict[str, Dict[str, Any]]] = None,
+    ):
+        self.model_trainer = model_trainer
+        self.shap_manager = shap_manager
+        self.training_df = training_df
+        self.constraints = feature_constraints or FEATURE_CONSTRAINTS
+        self.feature_names = list(model_trainer.feature_names_)
+
+    def generate_candidate_values(
+        self,
+        feature_name: str,
+        original_value: float,
+        strategy: str = "observed_training",  # "observed_training", "bounded_numeric", "subset_observed"
+        n_candidates: int = 20,
+        random_seed: int = 42,
+        custom_bounds: Optional[Tuple[float, float]] = None,
+        subset_mask: Optional[pd.Series] = None,
+    ) -> List[float]:
+        """
+        Generates candidate perturbed values for the specified feature according to strategy.
+        Prioritizes realistic observed domain values.
+        """
+        np.random.seed(random_seed)
+        clean_name = feature_name
+
+        if clean_name not in self.training_df.columns:
+            raise PerturbationError(f"Feature '{feature_name}' not found in training dataset.")
+
+        series = self.training_df[clean_name].dropna()
+        if subset_mask is not None:
+            series = series.loc[subset_mask].dropna()
+
+        # Check domain constraint rules
+        key = normalize_column_name(clean_name).lower().replace(" ", "_")
+        rule = None
+        for rk, r in self.constraints.items():
+            if rk == key or rk in key or key in rk:
+                rule = r
+                break
+
+        is_binary = rule and rule.get("type") == "binary"
+        is_integer = rule and rule.get("type") == "integer"
+
+        candidates: List[float] = []
+
+        if strategy == "observed_training" or strategy == "subset_observed":
+            # Sample unique observed values from empirical distribution
+            unique_vals = series.unique()
+            # Exclude exact original value to ensure an actual perturbation
+            other_vals = [v for v in unique_vals if v != original_value]
+            if len(other_vals) == 0:
+                other_vals = list(unique_vals)
+            
+            sampled = np.random.choice(
+                other_vals, 
+                size=min(n_candidates, len(other_vals)), 
+                replace=(len(other_vals) < n_candidates)
+            )
+            candidates = [float(v) for v in sampled]
+
+        elif strategy == "bounded_numeric":
+            # Continuous / bounded perturbation around original value
+            min_bound = custom_bounds[0] if custom_bounds else float(series.min())
+            max_bound = custom_bounds[1] if custom_bounds else float(series.max())
+            std_dev = float(series.std()) if series.std() > 0 else 1.0
+
+            # Generate delta steps
+            steps = np.random.normal(loc=0.0, scale=0.5 * std_dev, size=n_candidates)
+            for step in steps:
+                val = original_value + step
+                val = max(min_bound, min(max_bound, val))
+                if is_integer or is_binary:
+                    val = round(val)
+                if is_binary:
+                    val = 1.0 if val >= 0.5 else 0.0
+                candidates.append(float(val))
+
+        else:
+            raise PerturbationError(f"Unsupported perturbation strategy '{strategy}'.")
+
+        return candidates
+
+    def run_single_feature_experiment(
+        self,
+        baseline_record: pd.Series,
+        feature_name: str,
+        strategy: str = "observed_training",
+        n_candidates: int = 25,
+        random_seed: int = 42,
+        custom_bounds: Optional[Tuple[float, float]] = None,
+        subset_mask: Optional[pd.Series] = None,
+        only_preserve_predictions: bool = True,
+    ) -> Dict[str, Any]:
+        """
+        Conducts perturbation experiment for a single record and single target feature.
+        1. Explains original baseline record.
+        2. Generates candidate perturbations.
+        3. Validates domain constraints.
+        4. Evaluates model prediction on perturbed record.
+        5. Computes SHAP explanation for candidate.
+        6. Computes ERS.
+        """
+        # Baseline original prediction
+        baseline_df = pd.DataFrame([baseline_record])[self.feature_names]
+        orig_pred = int(self.model_trainer.predict(baseline_df)[0])
+        orig_proba = self.model_trainer.predict_proba(baseline_df)[0]
+        orig_val = float(baseline_record[feature_name])
+
+        # Baseline SHAP explanation
+        orig_shap_vec = self.shap_manager.extract_shap_vector_for_sample(baseline_record)
+
+        # Generate candidates
+        candidate_values = self.generate_candidate_values(
+            feature_name=feature_name,
+            original_value=orig_val,
+            strategy=strategy,
+            n_candidates=n_candidates,
+            random_seed=random_seed,
+            custom_bounds=custom_bounds,
+            subset_mask=subset_mask,
+        )
+
+        attempted_count = len(candidate_values)
+        invalid_count = 0
+        valid_count = 0
+        preserved_count = 0
+        altered_count = 0
+
+        perturbation_records: List[Dict[str, Any]] = []
+
+        for c_val in candidate_values:
+            # Check domain constraints
+            is_valid, reason = validate_feature_value_constraint(
+                feature_name=feature_name,
+                value=c_val,
+                constraints_dict=self.constraints,
+            )
+
+            if not is_valid:
+                invalid_count += 1
+                perturbation_records.append({
+                    "feature_name": feature_name,
+                    "original_value": orig_val,
+                    "perturbed_value": c_val,
+                    "is_valid": False,
+                    "invalid_reason": reason,
+                    "original_pred": orig_pred,
+                    "perturbed_pred": None,
+                    "prediction_preserved": False,
+                    "ers": None,
+                    "l1_distance": None,
+                    "magnitude": None,
+                })
+                continue
+
+            valid_count += 1
+
+            # Construct perturbed feature vector
+            perturbed_record = baseline_record.copy()
+            perturbed_record[feature_name] = c_val
+            perturbed_df = pd.DataFrame([perturbed_record])[self.feature_names]
+
+            # Model prediction check
+            pert_pred = int(self.model_trainer.predict(perturbed_df)[0])
+            pert_proba = self.model_trainer.predict_proba(perturbed_df)[0]
+            is_preserved = (pert_pred == orig_pred)
+
+            if is_preserved:
+                preserved_count += 1
+            else:
+                altered_count += 1
+
+            # Calculate SHAP explanation for perturbed sample
+            pert_shap_vec = self.shap_manager.extract_shap_vector_for_sample(perturbed_record)
+
+            # Compute Explanation Robustness Score (ERS)
+            ers_result = compute_ers(orig_shap_vec, pert_shap_vec)
+
+            perturbation_records.append({
+                "feature_name": feature_name,
+                "original_value": orig_val,
+                "perturbed_value": c_val,
+                "is_valid": True,
+                "invalid_reason": "None",
+                "original_pred": orig_pred,
+                "original_proba_attack": float(orig_proba[1]),
+                "perturbed_pred": pert_pred,
+                "perturbed_proba_attack": float(pert_proba[1]),
+                "prediction_preserved": is_preserved,
+                "ers": ers_result["ers"],
+                "l1_distance": ers_result["l1_distance"],
+                "magnitude": ers_result["magnitude"],
+                "perturbed_shap_vec": pert_shap_vec.tolist(),
+            })
+
+        # Calculate Preservation Rate
+        preservation_rate = (preserved_count / valid_count) if valid_count > 0 else 0.0
+
+        # Filter qualifying results for robustness analysis
+        if only_preserve_predictions:
+            qualifying = [r for r in perturbation_records if r["is_valid"] and r["prediction_preserved"]]
+        else:
+            qualifying = [r for r in perturbation_records if r["is_valid"]]
+
+        ers_scores = [q["ers"] for q in qualifying if q["ers"] is not None]
+
+        mean_ers = float(np.mean(ers_scores)) if ers_scores else None
+        median_ers = float(np.median(ers_scores)) if ers_scores else None
+        std_ers = float(np.std(ers_scores)) if ers_scores else None
+
+        return {
+            "feature_name": feature_name,
+            "strategy": strategy,
+            "original_value": orig_val,
+            "original_pred": orig_pred,
+            "original_shap_vector": orig_shap_vec.tolist(),
+            "attempted_count": attempted_count,
+            "invalid_count": invalid_count,
+            "valid_count": valid_count,
+            "preserved_count": preserved_count,
+            "altered_count": altered_count,
+            "preservation_rate": preservation_rate,
+            "qualifying_count": len(qualifying),
+            "ers_scores": ers_scores,
+            "mean_ers": mean_ers,
+            "median_ers": median_ers,
+            "std_ers": std_ers,
+            "perturbation_records": perturbation_records,
+        }

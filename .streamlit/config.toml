@@ -1,0 +1,12 @@
+[theme]
+base = "dark"
+primaryColor = "#22d3ee"
+backgroundColor = "#0b1220"
+secondaryBackgroundColor = "#111a2e"
+textColor = "#e5e7eb"
+
+[server]
+port = 8080
+address = "127.0.0.1"
+headless = true
+maxUploadSize = 2000

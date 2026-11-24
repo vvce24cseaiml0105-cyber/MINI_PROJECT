@@ -1,0 +1,69 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+
+# Streamlit
+.streamlit/
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Large datasets and models (preserve reproducibility instructions)
+data/*.csv
+data/*.pcap
+!data/sample_cicids2017_benchmark.csv
+artifacts/*.json
+artifacts/*.joblib
+artifacts/*.ubj
+artifacts/*.model
+reports/*.pdf
+reports/*.json
+reports/*.csv
+!reports/README.md
+!artifacts/README.md
+!data/README.md
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Test cache
+.pytest_cache/
+
+# Keep the Streamlit theme config, never secrets
+!.streamlit/
+.streamlit/*
+!.streamlit/config.toml
+
+# Baseline model artifact (small) is tracked for reproducibility
+!artifacts/xgboost_ids_model.json
+!artifacts/xgboost_ids_model.meta.json

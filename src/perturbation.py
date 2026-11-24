@@ -10,6 +10,7 @@ import pandas as pd
 from src.config import FEATURE_CONSTRAINTS, SYNOPSIS_KEY_FEATURES, CONFIDENCE_TOLERANCES, MARGIN_TOLERANCES
 from src.validation import validate_feature_value_constraint, normalize_column_name, PerturbationError, safe_rate
 from src.ers import compute_ers
+from src.robustness_metrics import compare_explanations
 from src.confidence_validator import (
     evaluate_confidence, empty_confidence_fields, build_confidence_profile,
     tolerance_key, margin_tolerance_key, validate_tolerances, validate_margin_tolerances,
@@ -248,6 +249,9 @@ class PerturbationExperiment:
                     "ers": None,
                     "l1_distance": None,
                     "magnitude": None,
+                    "cosine": None,
+                    "top5_overlap": None,
+                    "top5_tie": None,
                 })
                 continue
 
@@ -295,7 +299,7 @@ class PerturbationExperiment:
                 )
                 is_valid = dep.valid if dependency_level == DEPENDENCY_ENHANCED else True
                 pert_pred, pert_p1, pert_margin = int(preds[j]), float(probas[j]), float(margins[j])
-                ers_result = compute_ers(orig_shap_vec, shap_mat[j])
+                ers_result = compare_explanations(orig_shap_vec, shap_mat[j])
                 slots[slot] = {
                     **fields,
                     "is_valid": is_valid,
@@ -316,6 +320,9 @@ class PerturbationExperiment:
                     "ers": ers_result["ers"],
                     "l1_distance": ers_result["l1_distance"],
                     "magnitude": ers_result["magnitude"],
+                    "cosine": ers_result["cosine"],
+                    "top5_overlap": ers_result["top5_overlap"],
+                    "top5_tie": ers_result["top5_tie"],
                     "perturbed_shap_vec": shap_mat[j].tolist(),
                 }
 

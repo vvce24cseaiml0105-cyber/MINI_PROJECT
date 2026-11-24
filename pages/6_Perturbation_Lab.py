@@ -13,6 +13,7 @@ import plotly.graph_objects as go
 from src.ui_helpers import apply_theme, render_header, render_empty_state, get_dark_plotly_layout
 from src.config import PALETTE, SYNOPSIS_KEY_FEATURES, CONFIDENCE_TOLERANCES, MARGIN_TOLERANCES
 from src.confidence_validator import tolerance_key, margin_tolerance_key
+from src.network_constraints import RULES_BY_ID
 from src.validation import find_matching_feature, format_rate
 from src.perturbation import PerturbationExperiment
 from src.report_generator import export_perturbations_csv
@@ -91,9 +92,23 @@ with c_exp2:
     with col_s2:
         n_candidates = st.slider("Number of Candidates", min_value=5, max_value=50, value=20, step=5)
 
-col_q1, col_q2 = st.columns(2)
+col_q1, col_q0, col_q2 = st.columns([1, 1, 2])
 with col_q1:
     pert_seed = st.number_input("Perturbation Seed", value=42, step=1)
+with col_q0:
+    dependency_level = st.selectbox(
+        "Dependency checks",
+        options=["basic", "enhanced"],
+        format_func=lambda x: "Basic (perturbed feature only)" if x == "basic"
+        else "Enhanced (+ cross-feature CICFlowMeter rules)",
+        help=(
+            "Basic checks only the perturbed feature's own domain (e.g. ports 0-65535). "
+            "Enhanced also checks the whole perturbed flow against cross-feature relationships "
+            "that real CICIDS2017 flows satisfy (e.g. Flow Packets/s = packets / duration). "
+            "Only rule failures introduced by the perturbation count. The rules are logged at "
+            "both levels; this choice only decides which candidates count as valid."
+        ),
+    )
 with col_q2:
     _filter_options = (["valid", "label"]
                        + [f"conf:{t}" for t in CONFIDENCE_TOLERANCES]
@@ -133,11 +148,12 @@ if st.button("⚡ Execute Controlled Perturbations", type="primary", use_contain
             only_preserve_predictions=only_pres,
             confidence_tolerance=conf_tol,
             confidence_scale=conf_scale,
+            dependency_level=dependency_level,
         )
         st.session_state["last_single_exp_result"] = exp_result
         mean_ers_str = f"{exp_result['mean_ers']:.4f}" if exp_result["mean_ers"] is not None else "N/A"
         st.session_state.experiment_log.append(
-            f"Perturbed '{target_feature}' on instance #{test_idx}: "
+            f"Perturbed '{target_feature}' on instance #{test_idx} ({dependency_level} checks): "
             f"Preserved={exp_result['preserved_count']}/{exp_result['valid_count']} ({format_rate(exp_result['preservation_rate'])}), "
             f"Mean ERS={mean_ers_str}."
         )
@@ -159,11 +175,44 @@ if "last_single_exp_result" in st.session_state:
     with m4:
         st.metric("Preservation Rate", format_rate(res['preservation_rate']))
 
+    # Dependency validation outcome (logged at both levels)
+    if "basic_valid_count" in res:
+        _lvl = res.get("dependency_level", "basic")
+        d1, d2, d3 = st.columns(3)
+        with d1:
+            st.metric("Passed Basic Checks", f"{res['basic_valid_count']} / {res['attempted_count']}")
+        with d2:
+            st.metric("Also Pass Dependency Rules",
+                      f"{res['basic_valid_count'] - res['dependency_failed_count']} / {res['basic_valid_count']}")
+        with d3:
+            st.metric("Dependency Pass Rate", format_rate(res["dependency_pass_rate"]))
+        st.caption(
+            f"Feature group: **{res.get('feature_group', 'other')}** · Dependency level: **{_lvl}**. "
+            + ("Dependency failures are excluded from the valid set."
+               if _lvl == "enhanced" else
+               "Dependency failures are shown for reference but do not affect validity at the basic level.")
+            + " Passing the rules shows consistency with CSV-level feature definitions, not that a "
+              "real packet sequence could produce the flow."
+        )
+        if res.get("baseline_rule_violations"):
+            st.warning(
+                "The original flow already violates: " + ", ".join(res["baseline_rule_violations"])
+                + ". These pre-existing violations are not counted against perturbations."
+            )
+        if res.get("dependency_rule_counts"):
+            rc_df = pd.DataFrame([
+                {"Rule": rid, "Group": RULES_BY_ID[rid].group, "Relationship": RULES_BY_ID[rid].description,
+                 "Candidates breaking it": n}
+                for rid, n in res["dependency_rule_counts"].items()
+            ])
+            with st.expander(f"Dependency rules broken by these candidates ({len(rc_df)})", expanded=_lvl == "enhanced"):
+                st.dataframe(rc_df, use_container_width=True, hide_index=True)
+
     _tol = res.get("confidence_tolerance")
     st.caption(
-        f"Headline ERS uses {res['qualifying_count']} qualifying candidates "
-        + ((f"(label preserved and |Δlog-odds| ≤ {_tol:g})." if res.get("confidence_scale") == "log-odds"
-            else f"(label preserved and |ΔP(attack)| ≤ {_tol:g}).") if _tol is not None else ".")
+        f"Headline ERS uses {res['qualifying_count']} qualifying candidates"
+        + ((f" (label preserved and |Δlog-odds| ≤ {_tol:g})." if res.get("confidence_scale") == "log-odds"
+            else f" (label preserved and |ΔP(attack)| ≤ {_tol:g}).") if _tol is not None else ".")
     )
     ers_m1, ers_m2, ers_m3 = st.columns(3)
     with ers_m1:
@@ -230,7 +279,8 @@ if "last_single_exp_result" in st.session_state:
     st.markdown("#### 📋 Complete Perturbation Candidates Audit Log")
     rec_table = pd.DataFrame(res["perturbation_records"])
     display_cols = [
-        "perturbed_value", "is_valid", "invalid_reason", "original_pred",
+        "perturbed_value", "is_valid", "basic_valid", "dependency_valid", "dependency_introduced",
+        "invalid_reason", "original_pred",
         "perturbed_pred", "prediction_preserved",
         "original_proba_attack", "perturbed_proba_attack", "abs_prob_change",
         *[tolerance_key(t) for t in res.get("confidence_tolerances", [])],

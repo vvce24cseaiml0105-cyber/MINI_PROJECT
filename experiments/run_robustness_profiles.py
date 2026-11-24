@@ -28,8 +28,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.experiment_data import build_experiment_dataset  # noqa: E402
-from src.preprocessing import PreprocessingPipeline  # noqa: E402
+from src.experiment_data import prepare_split, SPLIT_RANDOM, SPLIT_TEMPORAL  # noqa: E402
 from src.model_training import IDSModelTrainer  # noqa: E402
 from src.explainability import SHAPExplainerManager  # noqa: E402
 from src.perturbation import PerturbationExperiment  # noqa: E402
@@ -66,6 +65,9 @@ def main():
     ap.add_argument("--benign-ratio", type=float, default=1.0)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--n-boot", type=int, default=2000)
+    ap.add_argument("--split", choices=[SPLIT_RANDOM, SPLIT_TEMPORAL], default=SPLIT_RANDOM,
+                    help="random: stratified random split; temporal: per-class blocked split by file row order")
+    ap.add_argument("--gap", type=float, default=0.05, help="temporal split: share of each class purged at the boundary")
     ap.add_argument("--metrics", default=",".join(METRICS),
                     help="comma-separated: " + ", ".join(METRICS))
     ap.add_argument("--out", default="reports/phase4")
@@ -75,9 +77,8 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
 
-    df, sampling = build_experiment_dataset(args.csv, benign_ratio=args.benign_ratio, random_seed=args.seed)
-    pipe = PreprocessingPipeline(random_seed=args.seed)
-    split, prep = pipe.fit_transform_split(df)
+    split, prep, sampling = prepare_split(args.csv, random_seed=args.seed, split=args.split,
+                                          benign_ratio=args.benign_ratio, gap_fraction=args.gap)
     trainer = IDSModelTrainer()
     trainer.train(split["X_train"], split["y_train"])
     y_pred = trainer.predict(split["X_test"])
@@ -124,7 +125,7 @@ def main():
         "source_csv": str(args.csv),
         "sampling": sampling,
         "preprocessing": {k: v for k, v in prep.items() if k != "raw_attack_distribution"},
-        "split": {"n_train": split["n_train"], "n_test": split["n_test"], "random_seed": args.seed,
+        "split": {"method": args.split, "n_train": split["n_train"], "n_test": split["n_test"], "random_seed": args.seed,
                   "test_class_counts": split["y_raw_test"].value_counts().to_dict()},
         "model": {"hyperparameters": trainer.hyperparameters, "held_out_accuracy": accuracy,
                   "n_features": len(trainer.feature_names_)},

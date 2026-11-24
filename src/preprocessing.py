@@ -139,12 +139,14 @@ class PreprocessingPipeline:
 
         # 4. Handle Duplicate Rows
         rows_before_dup = len(df_features)
+        kept_rows = np.arange(len(df_features))      # positions in raw_df that survive cleaning
         dup_row_mask = df_features.duplicated()
         num_dup_rows = int(dup_row_mask.sum())
         
         if self.duplicate_row_policy == "drop" and num_dup_rows > 0:
             df_features = df_features.loc[~dup_row_mask].reset_index(drop=True)
             y_raw = y_raw.loc[~dup_row_mask].reset_index(drop=True)
+            kept_rows = kept_rows[~dup_row_mask.to_numpy()]
         else:
             df_features = df_features.reset_index(drop=True)
             y_raw = y_raw.reset_index(drop=True)
@@ -183,6 +185,7 @@ class PreprocessingPipeline:
             num_dropped_missing = int(has_nan.sum())
             df_features = df_features.loc[~has_nan].reset_index(drop=True)
             y_raw = y_raw.loc[~has_nan].reset_index(drop=True)
+            kept_rows = kept_rows[~has_nan.to_numpy()]
         elif defer_fitted_steps:
             # Imputation values are learned from the training partition in fit_transform_split()
             self.imputation_values_ = {}
@@ -231,6 +234,7 @@ class PreprocessingPipeline:
                 y_binary[y_raw == label_val] = 1
 
         self.feature_names_ = list(df_features.columns)
+        self.kept_rows_ = kept_rows
 
         # Compile comprehensive Preprocessing Summary
         class_dist = y_binary.value_counts().to_dict()
@@ -264,10 +268,30 @@ class PreprocessingPipeline:
         X: pd.DataFrame,
         y: pd.Series,
         y_raw: pd.Series,
+        test_mask: Optional[np.ndarray] = None,
     ) -> Dict[str, Any]:
         """
         Performs stratified train/test split with no leakage.
+
+        test_mask: optional boolean array aligned with the rows of X. When given, it defines
+        the partition (e.g. a temporal split) and no random split is drawn.
         """
+        if test_mask is not None:
+            m = np.asarray(test_mask, dtype=bool)
+            if len(m) != len(X):
+                raise DatasetValidationError(f"test_mask has {len(m)} entries for {len(X)} rows.")
+            if m.all() or not m.any():
+                raise DatasetValidationError("test_mask must put rows in both partitions.")
+            pick = lambda obj, sel: obj.loc[sel].reset_index(drop=True)  # noqa: E731
+            return {
+                "X_train": pick(X, ~m), "X_test": pick(X, m),
+                "y_train": pick(y, ~m), "y_test": pick(y, m),
+                "y_raw_train": pick(y_raw, ~m), "y_raw_test": pick(y_raw, m),
+                "stratified": False, "split_method": "given",
+                "test_size": float(m.mean()), "random_seed": self.random_seed,
+                "n_train": int((~m).sum()), "n_test": int(m.sum()),
+                "n_features": len(X.columns), "feature_names": list(X.columns),
+            }
         # Stratify if at least 2 samples per class exist and test partition will have >= n_classes
         can_stratify = True
         min_class_count = y.value_counts().min()
@@ -303,6 +327,7 @@ class PreprocessingPipeline:
             "y_raw_train": y_raw_train,
             "y_raw_test": y_raw_test,
             "stratified": can_stratify,
+            "split_method": "random",
             "test_size": self.test_size,
             "random_seed": self.random_seed,
             "n_train": len(X_train),
@@ -316,6 +341,7 @@ class PreprocessingPipeline:
         raw_df: pd.DataFrame,
         label_col: Optional[str] = None,
         custom_attack_mapping: Optional[Dict[str, int]] = None,
+        test_mask: Optional[np.ndarray] = None,
     ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         """
         Leakage-free preprocessing: row-level cleaning, then the stratified split, then
@@ -325,13 +351,23 @@ class PreprocessingPipeline:
         Duplicate rows are removed before splitting, so identical flows cannot appear in
         both partitions.
 
+        test_mask: optional boolean array aligned with the rows of raw_df that fixes the
+        partition (True = test), e.g. from experiment_data.temporal_partition. Rows removed
+        during cleaning are dropped from the mask accordingly.
+
         Returns (split_data, summary).
         """
         X, y, y_raw, summary = self.fit_transform(
             raw_df, label_col=label_col, custom_attack_mapping=custom_attack_mapping,
             defer_fitted_steps=True,
         )
-        split = self.split_data(X, y, y_raw)
+        if test_mask is not None:
+            tm = np.asarray(test_mask, dtype=bool)
+            if len(tm) != len(raw_df):
+                raise DatasetValidationError(f"test_mask has {len(tm)} entries for {len(raw_df)} rows.")
+            split = self.split_data(X, y, y_raw, test_mask=tm[self.kept_rows_])
+        else:
+            split = self.split_data(X, y, y_raw)
         X_train, X_test = split["X_train"], split["X_test"]
 
         # 1. Duplicate feature columns, judged on training data only

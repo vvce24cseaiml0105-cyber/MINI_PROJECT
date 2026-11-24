@@ -5,21 +5,25 @@ Exact duplicates are removed before the split, but brute-force attack flows can 
 identical. For each test record this measures the distance (robust-scaled features) to its
 nearest training record, and reports a 1-nearest-neighbour accuracy as a memorisation baseline.
 
-Usage: python -m experiments.check_leakage [path to CSV]
+Usage: python -m experiments.check_leakage [path to CSV] [--split random|temporal] [--gap 0.05] [--seed 42]
 """
-import sys, warnings; warnings.filterwarnings("ignore")
+import argparse, sys, warnings; warnings.filterwarnings("ignore")
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np, pandas as pd
 from sklearn.neighbors import NearestNeighbors
 from sklearn.preprocessing import RobustScaler
-from src.experiment_data import build_experiment_dataset
-from src.preprocessing import PreprocessingPipeline
+from src.experiment_data import prepare_split
 from src.model_training import IDSModelTrainer
 
-csv = sys.argv[1] if len(sys.argv) > 1 else "D:/Tuesday-WorkingHours.pcap_ISCX.csv"
-df, _ = build_experiment_dataset(csv, random_seed=42)
-split, _ = PreprocessingPipeline(random_seed=42).fit_transform_split(df)
+ap = argparse.ArgumentParser()
+ap.add_argument("csv", nargs="?", default="D:/Tuesday-WorkingHours.pcap_ISCX.csv")
+ap.add_argument("--split", default="random", choices=["random", "temporal"])
+ap.add_argument("--gap", type=float, default=0.05)
+ap.add_argument("--seed", type=int, default=42)
+args = ap.parse_args()
+split, _, meta = prepare_split(args.csv, random_seed=args.seed, split=args.split, gap_fraction=args.gap)
+print(f"split={args.split} gap={args.gap} | train {split['n_train']} test {split['n_test']}")
 Xtr, Xte = split["X_train"].astype(float), split["X_test"].astype(float)
 ytr, yte, yraw = split["y_train"].to_numpy(), split["y_test"].to_numpy(), split["y_raw_test"].to_numpy()
 

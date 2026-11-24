@@ -56,3 +56,66 @@ def test_invalid_inputs(csv_file, tmp_path):
     pd.DataFrame([{"A": 1, "Label": "BENIGN"}]).to_csv(path, index=False)
     with pytest.raises(DatasetValidationError):
         build_experiment_dataset(path)
+
+
+# ---------------------------------------------------------------- temporal split (Phase 8)
+from src.experiment_data import SOURCE_ROW, temporal_partition, prepare_split  # noqa: E402
+from src.preprocessing import PreprocessingPipeline  # noqa: E402
+
+
+def test_source_row_points_at_file_row(csv_file):
+    df, _ = build_experiment_dataset(csv_file, random_seed=1, keep_source_row=True)
+    raw = pd.read_csv(csv_file)
+    for _, r in df.sample(20, random_state=0).iterrows():
+        assert raw.iloc[int(r[SOURCE_ROW])][" Flow Duration"] == r["Flow Duration"]
+    ssh = df[df["Label"] == "SSH-Patator"]
+    assert ssh[SOURCE_ROW].max() < 550          # de-duplicated flows keep their FIRST occurrence
+
+
+def test_temporal_partition_orders_purges_and_keeps_classes(csv_file):
+    df, _ = build_experiment_dataset(csv_file, random_seed=1, keep_source_row=True)
+    out, test_mask, info = temporal_partition(df, test_fraction=0.2, gap_fraction=0.1)
+    assert SOURCE_ROW not in out.columns and len(out) == len(test_mask)
+    for cls, c in info["per_class"].items():
+        assert c["n_train"] > 0 and c["n_test"] > 0
+        assert c["train_rows"][1] < c["test_rows"][0]               # every test flow is later
+        sub = out["Label"] == cls
+        assert int((sub & test_mask).sum()) == c["n_test"]
+        assert int((sub & ~test_mask).sum()) == c["n_train"]
+    ftp = info["per_class"]["FTP-Patator"]
+    assert (ftp["n_train"], ftp["n_purged"], ftp["n_test"]) == (28, 4, 8)
+    # durations encode file order in this fixture: all FTP test flows come after all FTP train flows
+    f = out[out["Label"] == "FTP-Patator"]
+    assert f.loc[~test_mask[f.index], "Flow Duration"].max() < f.loc[test_mask[f.index], "Flow Duration"].min()
+
+
+def test_temporal_partition_rejects_bad_input(csv_file):
+    df, _ = build_experiment_dataset(csv_file, random_seed=1)
+    with pytest.raises(DatasetValidationError):
+        temporal_partition(df)                                       # no SOURCE_ROW
+    df, _ = build_experiment_dataset(csv_file, random_seed=1, keep_source_row=True)
+    with pytest.raises(DatasetValidationError):
+        temporal_partition(df, test_fraction=0.6, gap_fraction=0.5)
+
+
+def test_fit_transform_split_honours_test_mask_through_row_drops():
+    raw = pd.DataFrame({"A": [1, 1, 2, 3, 4, 5, 6, 7], "B": [0, 0, 1, 1, 0, 1, 0, 1],
+                        "Label": ["BENIGN", "BENIGN", "X", "BENIGN", "X", "BENIGN", "X", "BENIGN"]})
+    mask = np.array([False, False, False, False, False, True, True, True])   # row 1 is a duplicate -> dropped
+    split, _ = PreprocessingPipeline(random_seed=0).fit_transform_split(raw, test_mask=mask)
+    assert split["split_method"] == "given"
+    assert split["X_test"]["A"].tolist() == [5, 6, 7]
+    assert split["X_train"]["A"].tolist() == [1, 2, 3, 4]
+    with pytest.raises(DatasetValidationError):
+        PreprocessingPipeline().fit_transform_split(raw, test_mask=mask[:3])
+
+
+def test_prepare_split_random_matches_previous_pipeline(csv_file):
+    split, _, meta = prepare_split(csv_file, random_seed=5)
+    df, _ = build_experiment_dataset(csv_file, random_seed=5)
+    old, _ = PreprocessingPipeline(random_seed=5).fit_transform_split(df)
+    pd.testing.assert_frame_equal(split["X_test"], old["X_test"])
+    assert meta["split"]["method"] == "random"
+    t_split, _, t_meta = prepare_split(csv_file, random_seed=5, split="temporal", gap_fraction=0.05)
+    assert t_meta["split"]["method"] == "temporal" and t_split["split_method"] == "given"
+    assert set(t_split["y_raw_test"]) == {"BENIGN", "FTP-Patator", "SSH-Patator"}

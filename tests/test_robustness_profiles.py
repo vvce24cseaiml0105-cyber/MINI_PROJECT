@@ -8,7 +8,7 @@ import pytest
 
 from src.robustness_profiles import (
     Condition, standard_conditions, eligibility_masks, cell_means, cluster_bootstrap_mean,
-    profile, paired_difference,
+    profile, paired_difference, change_size_profile,
 )
 from src.batch_experiment import BatchConfig, run_batch, select_records
 from src.confidence_validator import tolerance_key, margin_tolerance_key
@@ -141,3 +141,39 @@ def test_run_batch_end_to_end():
     e2 = prof[prof["condition"] == "E2"].iloc[0]
     assert e2["n_valid"] >= e1["n_valid"] * 0.5      # coupled duration changes pass enhanced checks
     assert "perturbed_shap_vec" not in out.columns
+
+
+def _size_table(offset, n_rec=40, seed=0):
+    """ERS = 1 - 0.02*size (+offset for coupled); coupled candidates are larger on average."""
+    rng = np.random.RandomState(seed)
+    rows = []
+    for r in range(n_rec):
+        for mode, sizes in (("single", rng.choice([1, 2, 3], 6)), ("coupled", rng.choice([2, 3, 4, 5], 6))):
+            for s in sizes:
+                row = _row(r, "f", mode, 1 - 0.02 * s + (offset if mode == "coupled" else 0.0))
+                row["input_change_norm"] = float(s)
+                rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def test_change_size_adjustment_removes_pure_size_effect():
+    bins, summ = change_size_profile(_size_table(0.0), E1, E2, n_bins=5, n_boot=200)
+    assert summ["unadjusted_diff_b_minus_a"] < -0.02          # raw comparison looks like a coupled penalty
+    assert summ["adjusted_diff_b_minus_a"] == pytest.approx(0.0, abs=1e-12)
+    assert summ["n_bins_used"] >= 1
+    assert (bins["n_a"] + bins["n_b"]).sum() == 40 * 12
+
+
+def test_change_size_adjustment_recovers_true_offset():
+    _, summ = change_size_profile(_size_table(-0.05), E1, E2, n_bins=5, n_boot=300)
+    assert summ["adjusted_diff_b_minus_a"] == pytest.approx(-0.05, abs=1e-12)
+    assert summ["ci_low"] <= -0.05 <= summ["ci_high"]
+
+
+def test_change_size_profile_empty_and_no_boot():
+    df = _size_table(0.0)
+    df["label_preserved"] = False
+    bins, summ = change_size_profile(df, E1, E2)
+    assert bins.empty and summ["adjusted_diff_b_minus_a"] is None
+    _, summ = change_size_profile(_size_table(-0.05), E1, E2, n_boot=0)
+    assert summ["ci_low"] is None and summ["adjusted_diff_b_minus_a"] == pytest.approx(-0.05)

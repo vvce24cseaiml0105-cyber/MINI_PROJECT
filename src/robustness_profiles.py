@@ -35,6 +35,12 @@ from src.confidence_validator import tolerance_key, margin_tolerance_key, SCALE_
 from src.perturbation import MODE_SINGLE, MODE_COUPLED, DEPENDENCY_BASIC, DEPENDENCY_ENHANCED
 
 CELL = ["record_pos", "feature_name"]
+METRICS = ("ers", "cosine", "top5_overlap")
+
+
+def metric_file(stem: str, metric: str) -> str:
+    """Results file name for a metric: ERS keeps the plain name (backward compatible)."""
+    return f"{stem}.csv" if metric == "ers" else f"{stem}_{metric}.csv"
 
 
 @dataclass(frozen=True)
@@ -140,6 +146,101 @@ def profile(df: pd.DataFrame, conditions: Optional[Iterable[Condition]] = None, 
             }
             rows.append(row)
     return pd.DataFrame(rows)
+
+
+def change_size_profile(df: pd.DataFrame, a: Condition, b: Condition, metric: str = "ers",
+                        size_col: str = "input_change_norm", n_bins: int = 5, n_boot: int = 2000,
+                        seed: int = 0, ci: float = 0.95) -> Tuple[pd.DataFrame, Dict]:
+    """
+    Separates "how much the input changed" from "how it changed" (single vs coupled).
+
+    Eligible candidates of both conditions are pooled and cut into `n_bins` quantile bins of
+    `size_col`. Within each bin the metric is averaged per condition (candidate level; the
+    interval resamples records, so within-record correlation is respected).
+
+    The size-adjusted difference is sum_k w_k (mean_b,k - mean_a,k) with w_k the pooled share
+    of candidates in bin k, using only bins where both conditions have candidates (direct
+    standardisation). It answers: would b still differ from a if both had the same
+    change-size distribution?
+
+    Returns (per-bin table, summary dict).
+    """
+    parts = []
+    for tag, cond in (("a", a), ("b", b)):
+        m = eligibility_masks(df, cond)["eligible"]
+        sub = df.loc[m, ["record_pos", size_col, metric]].dropna()
+        parts.append(sub.assign(side=tag))
+    pooled = pd.concat(parts, ignore_index=True)
+    empty_summary = {"a": a.label, "b": b.label, "metric": metric, "n_bins_used": 0,
+                     "adjusted_diff_b_minus_a": None, "ci_low": None, "ci_high": None,
+                     "unadjusted_diff_b_minus_a": None}
+    if pooled.empty:
+        return pd.DataFrame(), empty_summary
+
+    edges = np.unique(np.quantile(pooled[size_col], np.linspace(0, 1, n_bins + 1)))
+    if len(edges) < 2:
+        edges = np.array([pooled[size_col].min(), pooled[size_col].max() + 1e-12])
+    pooled["bin"] = np.clip(np.searchsorted(edges, pooled[size_col], side="right") - 1, 0, len(edges) - 2)
+    nb = len(edges) - 1
+
+    recs = np.sort(pooled["record_pos"].unique())
+    r_idx = np.searchsorted(recs, pooled["record_pos"].to_numpy())
+    s_idx = (pooled["side"] == "b").to_numpy().astype(int)
+    b_idx = pooled["bin"].to_numpy()
+    sums = np.zeros((len(recs), nb, 2))
+    cnts = np.zeros((len(recs), nb, 2))
+    np.add.at(sums, (r_idx, b_idx, s_idx), pooled[metric].to_numpy(dtype=float))
+    np.add.at(cnts, (r_idx, b_idx, s_idx), 1.0)
+
+    def stats(S, C):
+        """S, C: (nb, 2) totals -> per-bin means (nan where empty), adjusted and unadjusted diff."""
+        with np.errstate(invalid="ignore", divide="ignore"):
+            means = S / C
+            ok = (C[:, 0] > 0) & (C[:, 1] > 0)
+            w = C.sum(axis=1) * ok
+            adj = float(np.sum(w[ok] * (means[ok, 1] - means[ok, 0])) / w.sum()) if w.sum() else np.nan
+            tot = S.sum(axis=0) / C.sum(axis=0)
+        return means, adj, float(tot[1] - tot[0])
+
+    means, adj, unadj = stats(sums.sum(axis=0), cnts.sum(axis=0))
+
+    rng = np.random.RandomState(seed)
+    boot_bin = np.full((max(n_boot, 0), nb), np.nan)
+    boot_adj = np.full(max(n_boot, 0), np.nan)
+    if n_boot > 0 and len(recs) >= 2:
+        for i in range(n_boot):
+            pick = rng.randint(0, len(recs), size=len(recs))
+            m_i, a_i, _ = stats(sums[pick].sum(axis=0), cnts[pick].sum(axis=0))
+            boot_bin[i] = m_i[:, 1] - m_i[:, 0]
+            boot_adj[i] = a_i
+    q = [(1 - ci) / 2 * 100, (1 + ci) / 2 * 100]
+
+    def pct(x):
+        x = x[~np.isnan(x)]
+        return (float(np.percentile(x, q[0])), float(np.percentile(x, q[1]))) if len(x) else (None, None)
+
+    rows = []
+    tot_c = cnts.sum(axis=0)
+    for k in range(nb):
+        in_bin = pooled[pooled["bin"] == k]
+        lo, hi = pct(boot_bin[:, k]) if n_boot > 0 else (None, None)
+        rows.append({
+            "bin": k, "size_low": float(edges[k]), "size_high": float(edges[k + 1]),
+            "size_median": float(in_bin[size_col].median()),
+            "n_a": int(tot_c[k, 0]), "n_b": int(tot_c[k, 1]),
+            f"mean_{metric}_a": None if np.isnan(means[k, 0]) else float(means[k, 0]),
+            f"mean_{metric}_b": None if np.isnan(means[k, 1]) else float(means[k, 1]),
+            "diff_b_minus_a": None if np.isnan(means[k, 1] - means[k, 0]) else float(means[k, 1] - means[k, 0]),
+            "diff_ci_low": lo, "diff_ci_high": hi,
+        })
+    lo, hi = pct(boot_adj) if n_boot > 0 else (None, None)
+    summary = {**empty_summary,
+               "n_bins_used": int(((tot_c[:, 0] > 0) & (tot_c[:, 1] > 0)).sum()),
+               "adjusted_diff_b_minus_a": None if np.isnan(adj) else adj, "ci_low": lo, "ci_high": hi,
+               "unadjusted_diff_b_minus_a": unadj,
+               "median_size_a": float(pooled.loc[pooled["side"] == "a", size_col].median()) if (pooled["side"] == "a").any() else None,
+               "median_size_b": float(pooled.loc[pooled["side"] == "b", size_col].median()) if (pooled["side"] == "b").any() else None}
+    return pd.DataFrame(rows), summary
 
 
 def paired_difference(df: pd.DataFrame, a: Condition, b: Condition, metric: str = "ers",

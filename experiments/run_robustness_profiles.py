@@ -12,6 +12,9 @@ Writes to --out:
     profile_by_class.csv      the same per true traffic class
     profile_by_group.csv      the same per feature group
     paired_differences.csv    matched-cell comparisons between conditions
+    change_size_bins.csv      E1 vs E2 (and E3 vs E4) within bins of input-change size
+    change_size_summary.csv   size-adjusted differences (direct standardisation over the bins)
+ERS files use the names above; cosine and top-5 overlap get a suffix, e.g. profile_overall_cosine.csv.
 """
 
 import argparse
@@ -31,7 +34,8 @@ from src.model_training import IDSModelTrainer  # noqa: E402
 from src.explainability import SHAPExplainerManager  # noqa: E402
 from src.perturbation import PerturbationExperiment  # noqa: E402
 from src.batch_experiment import BatchConfig, run_batch, DEFAULT_FEATURES  # noqa: E402
-from src.robustness_profiles import Condition, standard_conditions, profile, paired_difference  # noqa: E402
+from src.robustness_profiles import (Condition, standard_conditions, profile, paired_difference,  # noqa: E402
+                                     change_size_profile, metric_file, METRICS)
 from src.config import CONFIDENCE_TOLERANCES, MARGIN_TOLERANCES  # noqa: E402
 
 
@@ -46,6 +50,14 @@ def comparisons():
     return out
 
 
+def size_comparisons():
+    """Single vs coupled pairs at matching confidence settings, for the change-size control."""
+    out = [(Condition("E1", "single", "basic"), Condition("E2", "coupled", "enhanced"))]
+    out += [(Condition("E3", "single", "basic", "log-odds", t), Condition("E4", "coupled", "enhanced", "log-odds", t))
+            for t in MARGIN_TOLERANCES]
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--csv", required=True)
@@ -54,6 +66,8 @@ def main():
     ap.add_argument("--benign-ratio", type=float, default=1.0)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--n-boot", type=int, default=2000)
+    ap.add_argument("--metrics", default=",".join(METRICS),
+                    help="comma-separated: " + ", ".join(METRICS))
     ap.add_argument("--out", default="reports/phase4")
     args = ap.parse_args()
 
@@ -84,11 +98,27 @@ def main():
     cands.to_parquet(out / "candidates.parquet", index=False)
 
     conds = standard_conditions()
-    profile(cands, conds, n_boot=args.n_boot, seed=args.seed).to_csv(out / "profile_overall.csv", index=False)
-    profile(cands, conds, by=["true_class"], n_boot=args.n_boot, seed=args.seed).to_csv(out / "profile_by_class.csv", index=False)
-    profile(cands, conds, by=["feature_group"], n_boot=args.n_boot, seed=args.seed).to_csv(out / "profile_by_group.csv", index=False)
-    pd.DataFrame([paired_difference(cands, a, b, n_boot=args.n_boot, seed=args.seed) for a, b in comparisons()]) \
-        .to_csv(out / "paired_differences.csv", index=False)
+    metrics = [m.strip() for m in args.metrics.split(",") if m.strip()]
+    for metric in metrics:
+        kw = dict(metric=metric, n_boot=args.n_boot, seed=args.seed)
+        profile(cands, conds, **kw).to_csv(out / metric_file("profile_overall", metric), index=False)
+        profile(cands, conds, by=["true_class"], **kw).to_csv(out / metric_file("profile_by_class", metric), index=False)
+        profile(cands, conds, by=["feature_group"], **kw).to_csv(out / metric_file("profile_by_group", metric), index=False)
+        pd.DataFrame([paired_difference(cands, a, b, **kw) for a, b in comparisons()])             .to_csv(out / metric_file("paired_differences", metric), index=False)
+        print(f"  profiles written for {metric}", flush=True)
+
+    # Change-size control: single vs coupled within bins of how far the input moved
+    bins_all, summaries = [], []
+    for a, b in size_comparisons():
+        for metric in metrics:
+            bins, summ = change_size_profile(cands, a, b, metric=metric, n_boot=args.n_boot, seed=args.seed)
+            if not bins.empty:
+                bins_all.append(bins.rename(columns={f"mean_{metric}_a": "mean_a", f"mean_{metric}_b": "mean_b"})
+                                .assign(a=a.label, b=b.label, metric=metric))
+            summaries.append(summ)
+    if bins_all:
+        pd.concat(bins_all, ignore_index=True).to_csv(out / "change_size_bins.csv", index=False)
+    pd.DataFrame(summaries).to_csv(out / "change_size_summary.csv", index=False)
 
     meta = {
         "source_csv": str(args.csv),
@@ -101,11 +131,14 @@ def main():
         "batch_config": config.to_dict(),
         "n_candidates_logged": int(len(cands)),
         "n_records": int(cands["record_pos"].nunique()),
+        "metrics": metrics,
+        "top5_tie_rate": float(cands["top5_tie"].dropna().astype(bool).mean()) if "top5_tie" in cands else None,
         "runtime_seconds": round(time.time() - t0, 1),
         "notes": [
             "Class balance altered on purpose (see sampling.note); accuracy is not a deployment estimate.",
             "Only correctly classified test records are perturbed (batch_config.correctly_classified_only).",
             "Intervals: 95% percentile cluster bootstrap over records.",
+            "Change-size bins: quantiles of input_change_norm (sum over features of |change| / training std, i.e. L1 in std units).",
         ],
     }
     (out / "run_metadata.json").write_text(json.dumps(meta, indent=2, default=str), encoding="utf-8")

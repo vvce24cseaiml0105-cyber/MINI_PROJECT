@@ -8,6 +8,8 @@ Writes PNG + PDF into <run>/figures/:
                                  probability and log-odds scales side by side
     breakdown_class_<metric>     E1 vs E2 by traffic class (dot + 95% CI)
     breakdown_group_<metric>     E1 vs E2 by feature group
+    change_size_<metric>         E1 vs E2 within bins of input-change size (top) and the
+                                 per-bin difference with 95% CI (bottom)
 Robustness and coverage are separate panels (never a second y-axis). Colours: validated
 two-slot categorical pair on white (CVD dE 24.7, contrast >= 3:1); series are also
 distinguished by marker shape so identity never rests on colour alone.
@@ -20,6 +22,10 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
+
+import sys  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.robustness_profiles import metric_file  # noqa: E402
 
 COLORS = {"single": "#2a78d6", "coupled": "#eb6834"}
 MARKERS = {"single": "o", "coupled": "s"}
@@ -63,7 +69,7 @@ def tolerance_profile(overall: pd.DataFrame, metric: str, out: Path):
                      markeredgecolor="white", markeredgewidth=1.2, linewidth=2)
             bot.set_xticks(list(range(len(p))), [f"{t:g}" for t in p["tolerance"]])
         top.set_title(title, fontsize=10, color=INK, loc="left")
-        top.set_ylabel(f"Mean {metric.upper() if metric == 'ers' else metric} (95% CI)", fontsize=9, color=MUTED)
+        top.set_ylabel(f"Mean {METRIC_NAME.get(metric, metric)} (95% CI)", fontsize=9, color=MUTED)
         bot.set_ylabel("Cells with ≥1\neligible candidate (%)", fontsize=9, color=MUTED)
         bot.set_ylim(0, 105)
         bot.set_xlabel("Tolerance t", fontsize=9, color=MUTED)
@@ -88,13 +94,50 @@ def breakdown(frame: pd.DataFrame, gcol: str, metric: str, title: str, out: Path
                     markeredgewidth=1.5, capsize=3, elinewidth=1.3, linestyle="none", label=NAMES[mode].split(" (")[0])
     ax.set_yticks(range(len(groups)), groups)
     ax.invert_yaxis()
-    ax.set_xlabel(f"Mean {metric.upper() if metric == 'ers' else metric}, label kept (95% CI)", fontsize=9, color=MUTED)
+    ax.set_xlabel(f"Mean {METRIC_NAME.get(metric, metric)}, label kept (95% CI)", fontsize=9, color=MUTED)
     ax.set_title(title, fontsize=10, color=INK, loc="left")
     _style(ax)
     ax.grid(axis="x", color=GRID, linewidth=0.8)
     ax.grid(axis="y", visible=False)
     fig.legend(*ax.get_legend_handles_labels(), loc="outside lower center", ncol=2, frameon=False, fontsize=9)
     _save(fig, out / name)
+
+
+METRIC_NAME = {"ers": "ERS", "cosine": "cosine similarity", "top5_overlap": "top-5 overlap"}
+
+
+def change_size(bins: pd.DataFrame, metric: str, out: Path, a_prefix="E1", b_prefix="E2"):
+    sub = bins[(bins["metric"] == metric) & bins["a"].str.startswith(a_prefix) & bins["b"].str.startswith(b_prefix)]
+    if sub.empty:
+        return
+    sub = sub.sort_values("bin")
+    x = list(range(len(sub)))
+    edge = lambda v: "0" if v < 1e-3 else f"{v:.2g}"  # noqa: E731
+    ticks = [(f"≥ {edge(lo)}" if i == len(sub) - 1 else f"{edge(lo)}–{edge(hi)}") + f"\nn = {na:,} / {nb:,}"
+             for i, (lo, hi, na, nb) in enumerate(zip(sub["size_low"], sub["size_high"], sub["n_a"], sub["n_b"]))]
+    fig, (top, bot) = plt.subplots(2, 1, figsize=(7.5, 6), sharex=True,
+                                   gridspec_kw={"height_ratios": [1.6, 1]}, constrained_layout=True)
+    for side, mode in (("a", "single"), ("b", "coupled")):
+        top.plot([i + (-0.05 if mode == "single" else 0.05) for i in x], sub[f"mean_{side}"], color=COLORS[mode],
+                 marker=MARKERS[mode], markersize=7, markeredgecolor="white", markeredgewidth=1.5, linewidth=2,
+                 label=NAMES[mode].split(" (")[0])
+    top.set_ylabel(f"Mean {METRIC_NAME.get(metric, metric)}", fontsize=9, color=MUTED)
+    name = METRIC_NAME.get(metric, metric)
+    top.set_title(f"{name[0].upper() + name[1:]} at matched input-change size "
+                  f"({a_prefix} vs {b_prefix}, label kept)", fontsize=10, color=INK, loc="left")
+    d = sub["diff_b_minus_a"]
+    bot.axhline(0, color=MUTED, linewidth=1)
+    bot.errorbar(x, d, yerr=[(d - sub["diff_ci_low"]).fillna(0), (sub["diff_ci_high"] - d).fillna(0)],
+                 fmt="D", color=INK, markersize=6, capsize=3, elinewidth=1.3, linestyle="none")
+    bot.set_ylabel(f"{b_prefix} − {a_prefix}\n(95% CI)", fontsize=9, color=MUTED)
+    bot.set_xticks(x, ticks)
+    bot.set_xlabel("Input-change size bin (sum of |Δ| / training std; quantiles of pooled candidates)\n"
+                   f"n = candidates {a_prefix} / {b_prefix}",
+                   fontsize=9, color=MUTED)
+    for ax in (top, bot):
+        _style(ax)
+    fig.legend(*top.get_legend_handles_labels(), loc="outside lower center", ncol=2, frameon=False, fontsize=9)
+    _save(fig, out / f"change_size_{metric}")
 
 
 def _save(fig, stem: Path):
@@ -111,12 +154,15 @@ def main():
     run = Path(args.run_dir)
     out = run / "figures"
     out.mkdir(exist_ok=True)
-    overall = pd.read_csv(run / "profile_overall.csv")
-    tolerance_profile(overall, args.metric, out)
-    breakdown(pd.read_csv(run / "profile_by_class.csv"), "true_class", args.metric,
-              "E1 vs E2 by traffic class", out, f"breakdown_class_{args.metric}")
-    breakdown(pd.read_csv(run / "profile_by_group.csv"), "feature_group", args.metric,
-              "E1 vs E2 by feature group", out, f"breakdown_group_{args.metric}")
+    m = args.metric
+    overall = pd.read_csv(run / metric_file("profile_overall", m))
+    tolerance_profile(overall, m, out)
+    breakdown(pd.read_csv(run / metric_file("profile_by_class", m)), "true_class", m,
+              "E1 vs E2 by traffic class", out, f"breakdown_class_{m}")
+    breakdown(pd.read_csv(run / metric_file("profile_by_group", m)), "feature_group", m,
+              "E1 vs E2 by feature group", out, f"breakdown_group_{m}")
+    if (run / "change_size_bins.csv").exists():
+        change_size(pd.read_csv(run / "change_size_bins.csv"), m, out)
     print("figures written to", out)
 
 

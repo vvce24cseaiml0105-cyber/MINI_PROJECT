@@ -19,6 +19,10 @@ for directory in [DATA_DIR, ARTIFACTS_DIR, REPORTS_DIR]:
 ERS_FORMULA_VERSION = "v1.0-normalised-symmetric-l1"
 ERS_DEFINITION_TITLE = "Operational ERS Definition — Normalised SHAP Explanation Similarity"
 
+# Confidence-preservation tolerances on |P'(attack) - P(attack)| (research plan, Phase 2).
+# predict_proba outputs are treated as model scores, not calibrated probabilities.
+CONFIDENCE_TOLERANCES = (0.01, 0.02, 0.05)
+
 # Key features identified in the research synopsis for targeted perturbation analysis
 SYNOPSIS_KEY_FEATURES = [
     "Destination Port",

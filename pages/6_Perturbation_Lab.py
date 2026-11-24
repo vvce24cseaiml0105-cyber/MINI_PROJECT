@@ -11,7 +11,8 @@ import plotly.express as px
 import plotly.graph_objects as go
 
 from src.ui_helpers import apply_theme, render_header, render_empty_state, get_dark_plotly_layout
-from src.config import PALETTE, SYNOPSIS_KEY_FEATURES
+from src.config import PALETTE, SYNOPSIS_KEY_FEATURES, CONFIDENCE_TOLERANCES
+from src.confidence_validator import tolerance_key
 from src.validation import find_matching_feature, format_rate
 from src.perturbation import PerturbationExperiment
 from src.report_generator import export_perturbations_csv
@@ -90,8 +91,29 @@ with c_exp2:
     with col_s2:
         n_candidates = st.slider("Number of Candidates", min_value=5, max_value=50, value=20, step=5)
 
-pert_seed = st.number_input("Perturbation Seed", value=42, step=1)
-only_pres = st.checkbox("Only compute ERS for Prediction-Preserving Candidates", value=True)
+col_q1, col_q2 = st.columns(2)
+with col_q1:
+    pert_seed = st.number_input("Perturbation Seed", value=42, step=1)
+with col_q2:
+    _filter_options = ["valid", "label"] + [f"conf:{t}" for t in CONFIDENCE_TOLERANCES]
+    _filter_labels = {
+        "valid": "All domain-valid candidates",
+        "label": "Label preserved",
+        **{f"conf:{t}": f"Label preserved + |ΔP(attack)| ≤ {t:g}" for t in CONFIDENCE_TOLERANCES},
+    }
+    qualifying_filter = st.selectbox(
+        "Candidates counted in headline ERS",
+        options=_filter_options,
+        index=1,
+        format_func=lambda k: _filter_labels[k],
+        help=(
+            "ΔP is the change in the model's attack score (predict_proba). It is a model score, "
+            "not a calibrated probability. The profile table below always shows every tolerance "
+            "on the same candidate pool."
+        ),
+    )
+only_pres = qualifying_filter != "valid"
+conf_tol = float(qualifying_filter.split(":")[1]) if qualifying_filter.startswith("conf:") else None
 
 st.markdown("<br/>", unsafe_allow_html=True)
 
@@ -104,6 +126,7 @@ if st.button("⚡ Execute Controlled Perturbations", type="primary", use_contain
             n_candidates=n_candidates,
             random_seed=pert_seed,
             only_preserve_predictions=only_pres,
+            confidence_tolerance=conf_tol,
         )
         st.session_state["last_single_exp_result"] = exp_result
         mean_ers_str = f"{exp_result['mean_ers']:.4f}" if exp_result["mean_ers"] is not None else "N/A"
@@ -130,6 +153,11 @@ if "last_single_exp_result" in st.session_state:
     with m4:
         st.metric("Preservation Rate", format_rate(res['preservation_rate']))
 
+    _tol = res.get("confidence_tolerance")
+    st.caption(
+        f"Headline ERS uses {res['qualifying_count']} qualifying candidates "
+        + (f"(label preserved and |ΔP(attack)| ≤ {_tol:g})." if _tol is not None else ".")
+    )
     ers_m1, ers_m2, ers_m3 = st.columns(3)
     with ers_m1:
         st.metric("Mean Operational ERS", f"{res['mean_ers']:.4f}" if res['mean_ers'] is not None else "N/A")
@@ -164,14 +192,43 @@ if "last_single_exp_result" in st.session_state:
             "or selecting a different feature/strategy."
         )
 
+    # Confidence-tolerance profile: every filter applied to the same candidate pool
+    if res.get("confidence_profile"):
+        st.markdown("#### 🎚️ Confidence-Tolerance Profile (same candidate pool)")
+        st.caption(
+            "Each row filters the same domain-valid candidates. Eligibility (how many candidates "
+            "survive) and robustness (ERS on survivors) are shown separately. ERS is N/A when no "
+            "candidate is eligible. ΔP is a model score change, not a calibrated probability."
+        )
+        _fmt = lambda v: "N/A" if v is None else f"{v:.4f}"
+        prof_df = pd.DataFrame([
+            {
+                "Filter": row["filter"],
+                "Valid (pool)": row["n_valid"],
+                "Label kept": row["n_label_kept"],
+                "Eligible": row["n_eligible"],
+                "Eligible / valid": format_rate(row["eligibility_rate"]),
+                "Eligible / label kept": format_rate(row["retention_given_label"]),
+                "Mean ERS": _fmt(row["mean_ers"]),
+                "Median ERS": _fmt(row["median_ers"]),
+                "Std ERS": _fmt(row["std_ers"]),
+            }
+            for row in res["confidence_profile"]
+        ])
+        st.dataframe(prof_df, use_container_width=True, hide_index=True)
+
     # Detailed Perturbation Candidate Table
     st.markdown("#### 📋 Complete Perturbation Candidates Audit Log")
     rec_table = pd.DataFrame(res["perturbation_records"])
     display_cols = [
         "perturbed_value", "is_valid", "invalid_reason", "original_pred",
-        "perturbed_pred", "prediction_preserved", "l1_distance", "magnitude", "ers"
+        "perturbed_pred", "prediction_preserved",
+        "original_proba_attack", "perturbed_proba_attack", "abs_prob_change",
+        *[tolerance_key(t) for t in res.get("confidence_tolerances", [])],
+        "l1_distance", "magnitude", "ers",
     ]
-    st.dataframe(rec_table[display_cols].round(4), use_container_width=True)
+    display_cols = [c for c in display_cols if c in rec_table.columns]
+    st.dataframe(rec_table[display_cols].round(6), use_container_width=True)
 
     # CSV Download Button
     csv_text = export_perturbations_csv(res["perturbation_records"])

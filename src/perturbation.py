@@ -3,13 +3,17 @@ Constrained feature perturbation engine, domain validation,
 and prediction preservation testing for XAI-IDS.
 """
 
-from typing import List, Dict, Any, Optional, Tuple, Union
+from typing import List, Dict, Any, Optional, Tuple, Union, Sequence
 import numpy as np
 import pandas as pd
 
-from src.config import FEATURE_CONSTRAINTS, SYNOPSIS_KEY_FEATURES
+from src.config import FEATURE_CONSTRAINTS, SYNOPSIS_KEY_FEATURES, CONFIDENCE_TOLERANCES
 from src.validation import validate_feature_value_constraint, normalize_column_name, PerturbationError, safe_rate
 from src.ers import compute_ers
+from src.confidence_validator import (
+    evaluate_confidence, empty_confidence_fields, build_confidence_profile,
+    tolerance_key, validate_tolerances,
+)
 
 
 class PerturbationExperiment:
@@ -116,6 +120,8 @@ class PerturbationExperiment:
         custom_bounds: Optional[Tuple[float, float]] = None,
         subset_mask: Optional[pd.Series] = None,
         only_preserve_predictions: bool = True,
+        confidence_tolerance: Optional[float] = None,
+        confidence_tolerances: Sequence[float] = CONFIDENCE_TOLERANCES,
     ) -> Dict[str, Any]:
         """
         Conducts perturbation experiment for a single record and single target feature.
@@ -125,7 +131,18 @@ class PerturbationExperiment:
         4. Evaluates model prediction on perturbed record.
         5. Computes SHAP explanation for candidate.
         6. Computes ERS.
+        7. Records label and confidence preservation at every tolerance in
+           `confidence_tolerances` (same candidate pool for each, see confidence_validator).
+
+        Qualifying candidates for the headline ERS statistics:
+            confidence_tolerance set      -> valid, label kept, |dP(attack)| <= tolerance
+            only_preserve_predictions     -> valid, label kept
+            otherwise                     -> valid
         """
+        tolerances = list(confidence_tolerances)
+        if confidence_tolerance is not None:
+            tolerances.append(confidence_tolerance)
+        tolerances = validate_tolerances(tolerances)
         # Baseline original prediction
         baseline_df = pd.DataFrame([baseline_record])[self.feature_names]
         orig_pred = int(self.model_trainer.predict(baseline_df)[0])
@@ -171,8 +188,11 @@ class PerturbationExperiment:
                     "is_valid": False,
                     "invalid_reason": reason,
                     "original_pred": orig_pred,
+                    "original_proba_attack": float(orig_proba[1]),
                     "perturbed_pred": None,
+                    "perturbed_proba_attack": None,
                     "prediction_preserved": False,
+                    **empty_confidence_fields(tolerances),
                     "ers": None,
                     "l1_distance": None,
                     "magnitude": None,
@@ -213,6 +233,9 @@ class PerturbationExperiment:
                 "perturbed_pred": pert_pred,
                 "perturbed_proba_attack": float(pert_proba[1]),
                 "prediction_preserved": is_preserved,
+                **evaluate_confidence(
+                    orig_pred, pert_pred, float(orig_proba[1]), float(pert_proba[1]), tolerances
+                ),
                 "ers": ers_result["ers"],
                 "l1_distance": ers_result["l1_distance"],
                 "magnitude": ers_result["magnitude"],
@@ -223,7 +246,10 @@ class PerturbationExperiment:
         preservation_rate = safe_rate(preserved_count, valid_count)
 
         # Filter qualifying results for robustness analysis
-        if only_preserve_predictions:
+        if confidence_tolerance is not None:
+            conf_key = tolerance_key(float(confidence_tolerance))
+            qualifying = [r for r in perturbation_records if r["is_valid"] and r[conf_key]]
+        elif only_preserve_predictions:
             qualifying = [r for r in perturbation_records if r["is_valid"] and r["prediction_preserved"]]
         else:
             qualifying = [r for r in perturbation_records if r["is_valid"]]
@@ -239,6 +265,7 @@ class PerturbationExperiment:
             "strategy": strategy,
             "original_value": orig_val,
             "original_pred": orig_pred,
+            "original_proba_attack": float(orig_proba[1]),
             "original_shap_vector": orig_shap_vec.tolist(),
             "attempted_count": attempted_count,
             "invalid_count": invalid_count,
@@ -251,5 +278,8 @@ class PerturbationExperiment:
             "mean_ers": mean_ers,
             "median_ers": median_ers,
             "std_ers": std_ers,
+            "confidence_tolerance": confidence_tolerance,
+            "confidence_tolerances": tolerances,
+            "confidence_profile": build_confidence_profile(perturbation_records, tolerances),
             "perturbation_records": perturbation_records,
         }

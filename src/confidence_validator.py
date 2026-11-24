@@ -1,0 +1,148 @@
+"""
+Confidence preservation checks for XAI-IDS (research plan, Phase 2).
+
+A perturbed candidate is *confidence-preserving at tolerance t* when
+    1. its predicted label equals the original predicted label, and
+    2. |P'(attack) - P(attack)| <= t.
+
+The "probability" is the classifier's predict_proba output. Unless calibration has been
+established it must be treated as a model score, not a calibrated probability.
+
+Every tolerance is evaluated on the SAME pool of domain-valid candidates, so differences
+between tolerances reflect the filter alone (matched comparison), and eligibility
+coverage is reported next to robustness so the two are never confused.
+"""
+
+from typing import Any, Dict, Iterable, List, Optional, Sequence
+
+import numpy as np
+
+from src.config import CONFIDENCE_TOLERANCES
+from src.validation import PerturbationError, safe_rate
+
+# Absorbs floating-point error so that a change of exactly t passes tolerance t.
+TOLERANCE_EPS = 1e-12
+
+
+def tolerance_key(tolerance: float) -> str:
+    """Stable column name for a tolerance, e.g. 0.01 -> 'conf_ok_t0.01'."""
+    return f"conf_ok_t{tolerance:g}"
+
+
+def validate_tolerances(tolerances: Iterable[float]) -> List[float]:
+    """Checks tolerances are finite and in (0, 1]; returns them sorted and de-duplicated."""
+    tols = sorted({float(t) for t in tolerances})
+    if not tols:
+        raise PerturbationError("At least one confidence tolerance is required.")
+    for t in tols:
+        if not np.isfinite(t) or t <= 0.0 or t > 1.0:
+            raise PerturbationError(f"Confidence tolerance must be in (0, 1], got {t}.")
+    return tols
+
+
+def _check_probability(p: float, name: str) -> float:
+    p = float(p)
+    if not np.isfinite(p) or p < 0.0 or p > 1.0:
+        raise PerturbationError(f"{name} must be a finite score in [0, 1], got {p}.")
+    return p
+
+
+def evaluate_confidence(
+    original_pred: int,
+    perturbed_pred: int,
+    original_proba_attack: float,
+    perturbed_proba_attack: float,
+    tolerances: Sequence[float] = CONFIDENCE_TOLERANCES,
+) -> Dict[str, Any]:
+    """
+    Evaluates label and confidence preservation for one candidate.
+
+    Returns:
+        label_preserved   - predicted label unchanged
+        prob_change       - signed change P'(attack) - P(attack)
+        abs_prob_change   - |prob_change|
+        conf_ok_t<tol>    - label_preserved AND abs_prob_change <= tol, for each tolerance
+    """
+    p0 = _check_probability(original_proba_attack, "original_proba_attack")
+    p1 = _check_probability(perturbed_proba_attack, "perturbed_proba_attack")
+    tols = validate_tolerances(tolerances)
+
+    label_preserved = int(original_pred) == int(perturbed_pred)
+    change = p1 - p0
+    abs_change = abs(change)
+
+    out: Dict[str, Any] = {
+        "label_preserved": label_preserved,
+        "prob_change": change,
+        "abs_prob_change": abs_change,
+    }
+    for t in tols:
+        out[tolerance_key(t)] = bool(label_preserved and abs_change <= t + TOLERANCE_EPS)
+    return out
+
+
+def empty_confidence_fields(tolerances: Sequence[float] = CONFIDENCE_TOLERANCES) -> Dict[str, Any]:
+    """Fields for candidates that never reached the model (domain-invalid): all None, not False."""
+    out: Dict[str, Any] = {"label_preserved": None, "prob_change": None, "abs_prob_change": None}
+    for t in validate_tolerances(tolerances):
+        out[tolerance_key(t)] = None
+    return out
+
+
+def _ers_stats(values: List[float]) -> Dict[str, Optional[float]]:
+    if not values:
+        return {"mean_ers": None, "median_ers": None, "std_ers": None}
+    arr = np.asarray(values, dtype=float)
+    return {
+        "mean_ers": float(np.mean(arr)),
+        "median_ers": float(np.median(arr)),
+        "std_ers": float(np.std(arr, ddof=1)) if len(arr) > 1 else None,
+    }
+
+
+def build_confidence_profile(
+    records: List[Dict[str, Any]],
+    tolerances: Sequence[float] = CONFIDENCE_TOLERANCES,
+) -> List[Dict[str, Any]]:
+    """
+    Summarises one candidate pool at every tolerance, plus a label-only row (tolerance None).
+
+    Denominators are explicit:
+        n_valid          - domain-valid candidates (the shared pool)
+        n_label_kept     - of those, predicted label unchanged
+        n_eligible       - of those, also within the confidence tolerance
+        eligibility_rate - n_eligible / n_valid          (None when n_valid == 0)
+        retention_given_label - n_eligible / n_label_kept (None when n_label_kept == 0)
+    ERS statistics are computed on eligible candidates only; None when there are none.
+    """
+    tols = validate_tolerances(tolerances)
+    valid = [r for r in records if r.get("is_valid")]
+    label_kept = [r for r in valid if r.get("label_preserved")]
+
+    rows: List[Dict[str, Any]] = []
+    label_ers = [r["ers"] for r in label_kept if r.get("ers") is not None]
+    rows.append({
+        "tolerance": None,
+        "filter": "label only",
+        "n_valid": len(valid),
+        "n_label_kept": len(label_kept),
+        "n_eligible": len(label_kept),
+        "eligibility_rate": safe_rate(len(label_kept), len(valid)),
+        "retention_given_label": safe_rate(len(label_kept), len(label_kept)),
+        **_ers_stats(label_ers),
+    })
+    for t in tols:
+        key = tolerance_key(t)
+        eligible = [r for r in label_kept if r.get(key)]
+        ers = [r["ers"] for r in eligible if r.get("ers") is not None]
+        rows.append({
+            "tolerance": t,
+            "filter": f"label + |dP| <= {t:g}",
+            "n_valid": len(valid),
+            "n_label_kept": len(label_kept),
+            "n_eligible": len(eligible),
+            "eligibility_rate": safe_rate(len(eligible), len(valid)),
+            "retention_given_label": safe_rate(len(eligible), len(label_kept)),
+            **_ers_stats(ers),
+        })
+    return rows

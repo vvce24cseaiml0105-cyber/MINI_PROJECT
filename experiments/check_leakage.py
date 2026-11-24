@@ -8,7 +8,8 @@ nearest training record, and reports a 1-nearest-neighbour accuracy as a memoris
 Usage: python -m experiments.check_leakage [path to CSV]
 """
 import sys, warnings; warnings.filterwarnings("ignore")
-sys.path.insert(0, r"D:\MINI_PROJECT")
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np, pandas as pd
 from sklearn.neighbors import NearestNeighbors
 from sklearn.preprocessing import RobustScaler

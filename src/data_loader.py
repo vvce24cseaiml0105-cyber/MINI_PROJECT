@@ -206,8 +206,12 @@ def compute_dataset_diagnostics(df: pd.DataFrame) -> Dict[str, Any]:
 
 def generate_benchmark_cicids2017_dataset(n_samples: int = 1500, random_seed: int = 42) -> pd.DataFrame:
     """
-    Generates a realistic, schema-compliant CICIDS2017 benchmark dataset
-    incorporating standard flow features, BENIGN flows, FTP-Patator flows, and SSH-Patator flows.
+    Generates a SYNTHETIC demo dataset that follows the CICIDS2017 column schema,
+    with BENIGN / FTP-Patator / SSH-Patator labels.
+
+    WARNING: values are randomly generated, not captured traffic and not CICIDS2017
+    records. Use only for interface/pipeline testing; never report results from it
+    as CICIDS2017 results.
     
     This allows immediate end-to-end evaluation and verification of all 12 modules
     without requiring the user to download gigabytes of raw PCAP captures upfront.

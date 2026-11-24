@@ -11,7 +11,7 @@ import plotly.graph_objects as go
 
 from src.ui_helpers import apply_theme, render_header, render_empty_state, get_dark_plotly_layout
 from src.config import PALETTE, SYNOPSIS_KEY_ATTACKS, SYNOPSIS_KEY_FEATURES
-from src.validation import find_matching_feature
+from src.validation import find_matching_feature, format_rate, rate_to_percent
 from src.attack_analysis import RobustnessAnalyzer
 from src.ers import explain_ers_score_meaning
 
@@ -129,7 +129,7 @@ if st.session_state.attack_analysis_results is not None:
             "Available in Test": s["total_available_in_test"],
             "Evaluated Samples": s["evaluated_samples"],
             "Preserved / Valid": f"{s['preserved']} / {s['valid']}",
-            "Preservation Rate": f"{s['preservation_rate']:.1%}",
+            "Preservation Rate": format_rate(s['preservation_rate']),
             "Mean ERS": f"{s['mean_ers']:.4f}" if s["mean_ers"] is not None else "N/A",
             "Median ERS": f"{s['median_ers']:.4f}" if s["median_ers"] is not None else "N/A",
             "Std ERS": f"{s['std_ers']:.4f}" if s["std_ers"] is not None else "N/A",
@@ -164,7 +164,7 @@ if st.session_state.attack_analysis_results is not None:
         with c_p2:
             pres_df = pd.DataFrame({
                 "Attack Category": [s["attack_category"] for s in summaries],
-                "Preservation Rate": [s["preservation_rate"] * 100 for s in summaries],
+                "Preservation Rate": [rate_to_percent(s["preservation_rate"]) for s in summaries],
             })
             fig_bar = px.bar(
                 pres_df,

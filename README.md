@@ -82,7 +82,7 @@ MINI_PROJECT/
 ├── src/                        # Core Scientific Backend Modules
 │   ├── __init__.py
 │   ├── config.py               # Hyperparameters, palette, feature rules, paths
-│   ├── data_loader.py          # CSV loader, chunking, diagnostics, benchmark generator
+│   ├── data_loader.py          # CSV loader, chunking, diagnostics, synthetic demo-data generator
 │   ├── preprocessing.py        # Leakage-free preprocessing pipeline & stratified splitting
 │   ├── model_training.py       # XGBClassifier manager & native JSON persistence
 │   ├── evaluation.py           # Empirical evaluation metrics & error analysis
@@ -105,7 +105,7 @@ MINI_PROJECT/
 │   ├── test_attack_analysis.py # Missing category reporting & metrics summaries
 │   └── test_report_generator.py# ReportLab PDF compilation, JSON/CSV exports
 │
-├── data/                       # Dataset directory (stores raw or benchmark CSVs)
+├── data/                       # Dataset directory (raw CICIDS2017 CSVs)
 │   └── README.md
 ├── artifacts/                  # Stores trained model JSON and training metadata
 │   └── README.md
@@ -161,7 +161,7 @@ The application will launch in your browser at `http://localhost:8501`.
 ### Step-by-Step Workflow Guide:
 
 1. **Dataset Explorer (`pages/1_Dataset_Explorer.py`):**
-   - Click **"Load Benchmark Dataset"** to immediately load 1,500 validated CICIDS2017 flow samples (featuring BENIGN, FTP-Patator, and SSH-Patator), OR upload your own raw CICIDS2017 CSV file (e.g. `Tuesday-WorkingHours.pcap_ISCX.csv`).
+   - Upload a raw CICIDS2017 CSV file (e.g. `Tuesday-WorkingHours.pcap_ISCX.csv`). For interface testing only, **"Generate Synthetic Demo Data"** creates randomly generated flows with CICIDS2017 column names; these are not real traffic and must not be used for reported results.
    - Review duplicate rows, duplicate columns, infinite values, and class balance.
 
 2. **Data Preprocessing (`pages/2_Preprocessing.py`):**

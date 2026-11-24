@@ -12,4 +12,4 @@ This directory is intended for storing dataset files such as the Canadian Instit
 1. Download the official CICIDS2017 CSV files from the UNB Canadian Institute for Cybersecurity repository:
    https://www.unb.ca/cic/datasets/ids-2017.html
 2. Place the extracted CSV files in this directory or upload them directly using the **Dataset Explorer** in the XAI-IDS web interface.
-3. For immediate academic evaluation without downloading gigabytes of network captures, the application also provides a validated, schema-compliant CICIDS2017 benchmark sample (`sample_cicids2017_benchmark.csv`).
+3. For interface testing only, the application can generate **synthetic** demo flows that follow the CICIDS2017 column schema. These are not real traffic and not CICIDS2017 records; never report results computed on them.

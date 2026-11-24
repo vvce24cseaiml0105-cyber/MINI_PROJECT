@@ -12,7 +12,7 @@ import plotly.graph_objects as go
 
 from src.ui_helpers import apply_theme, render_header, render_empty_state, get_dark_plotly_layout
 from src.config import PALETTE, SYNOPSIS_KEY_FEATURES
-from src.validation import find_matching_feature
+from src.validation import find_matching_feature, format_rate
 from src.perturbation import PerturbationExperiment
 from src.report_generator import export_perturbations_csv
 
@@ -109,7 +109,7 @@ if st.button("⚡ Execute Controlled Perturbations", type="primary", use_contain
         mean_ers_str = f"{exp_result['mean_ers']:.4f}" if exp_result["mean_ers"] is not None else "N/A"
         st.session_state.experiment_log.append(
             f"Perturbed '{target_feature}' on instance #{test_idx}: "
-            f"Preserved={exp_result['preserved_count']}/{exp_result['valid_count']} ({exp_result['preservation_rate']:.1%}), "
+            f"Preserved={exp_result['preserved_count']}/{exp_result['valid_count']} ({format_rate(exp_result['preservation_rate'])}), "
             f"Mean ERS={mean_ers_str}."
         )
 
@@ -128,7 +128,7 @@ if "last_single_exp_result" in st.session_state:
     with m3:
         st.metric("Prediction-Preserved", f"{res['preserved_count']} / {res['valid_count']}")
     with m4:
-        st.metric("Preservation Rate", f"{res['preservation_rate']:.1%}")
+        st.metric("Preservation Rate", format_rate(res['preservation_rate']))
 
     ers_m1, ers_m2, ers_m3 = st.columns(3)
     with ers_m1:

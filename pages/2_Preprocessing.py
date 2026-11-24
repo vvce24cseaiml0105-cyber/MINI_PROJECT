@@ -104,8 +104,8 @@ if st.button("🚀 Execute Preprocessing & Partitioning Pipeline", type="primary
             random_seed=split_seed,
         )
 
-        X, y, y_raw, summary = pipeline.fit_transform(raw_df, label_col=selected_label_col)
-        split_data = pipeline.split_data(X, y, y_raw)
+        # Leakage-free: duplicate-column detection and imputation are fitted on the training split only
+        split_data, summary = pipeline.fit_transform_split(raw_df, label_col=selected_label_col)
 
         st.session_state.preprocessor = pipeline
         st.session_state.processed_data = split_data
@@ -152,7 +152,7 @@ if st.session_state.preprocessing_summary is not None:
         {"Step": "Duplicate Row Policy", "Outcome": f"{summary['duplicate_rows_policy']} ({summary['duplicate_rows_detected']} found)"},
         {"Step": "Duplicate Feature Columns Dropped", "Outcome": ", ".join(summary["duplicate_columns_removed"]) if summary["duplicate_columns_removed"] else "None"},
         {"Step": "Potential Leakage Columns Removed", "Outcome": ", ".join(summary["leakage_columns_removed"]) if summary["leakage_columns_removed"] else "None"},
-        {"Step": "Missing & Inf Strategy", "Outcome": str(summary["missing_handling_strategy"])},
+        {"Step": "Missing & Inf Strategy", "Outcome": str(summary["missing_handling_strategy"]) + (f" (fitted on {summary['fitted_on']})" if summary.get("fitted_on") else "")},
         {"Step": "Training Set Size", "Outcome": f"{split_info['n_train']} records ({(1 - split_info['test_size'])*100:.0f}%)"},
         {"Step": "Test Set Size", "Outcome": f"{split_info['n_test']} records ({split_info['test_size']*100:.0f}%)"},
         {"Step": "Stratified Splitting Applied", "Outcome": "Yes (Class proportions strictly preserved)" if split_info["stratified"] else "No"},

@@ -13,6 +13,7 @@ from src.ui_helpers import apply_theme, render_header, render_empty_state, get_d
 from src.config import PALETTE, SYNOPSIS_KEY_FEATURES, ERS_DEFINITION_TITLE, ERS_FORMULA_VERSION
 from src.attack_analysis import RobustnessAnalyzer
 from src.ers import explain_ers_score_meaning
+from src.validation import format_rate, rate_to_percent
 
 st.set_page_config(page_title="ERS Analysis | XAI-IDS", page_icon="⚖️", layout="wide")
 apply_theme()
@@ -101,7 +102,7 @@ if st.session_state.feature_analysis_results is not None:
         table_data.append({
             "Feature": s["feature"],
             "Preserved / Valid": f"{s['preserved']} / {s['valid']}",
-            "Preservation Rate": f"{s['preservation_rate']:.1%}",
+            "Preservation Rate": format_rate(s['preservation_rate']),
             "Mean ERS": f"{s['mean_ers']:.4f}" if s["mean_ers"] is not None else "N/A",
             "Median ERS": f"{s['median_ers']:.4f}" if s["median_ers"] is not None else "N/A",
             "Std ERS": f"{s['std_ers']:.4f}" if s["std_ers"] is not None else "N/A",
@@ -136,7 +137,7 @@ if st.session_state.feature_analysis_results is not None:
     st.markdown("#### 🎯 Prediction Preservation Rate by Feature")
     pres_df = pd.DataFrame({
         "Feature": [s["feature"] for s in summaries],
-        "Preservation Rate": [s["preservation_rate"] * 100 for s in summaries],
+        "Preservation Rate": [rate_to_percent(s["preservation_rate"]) for s in summaries],
     })
     fig_pres = px.bar(
         pres_df,

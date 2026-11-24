@@ -90,10 +90,17 @@ class PreprocessingPipeline:
         self, 
         raw_df: pd.DataFrame, 
         label_col: Optional[str] = None,
-        custom_attack_mapping: Optional[Dict[str, int]] = None
+        custom_attack_mapping: Optional[Dict[str, int]] = None,
+        defer_fitted_steps: bool = False,
     ) -> Tuple[pd.DataFrame, pd.Series, pd.Series, Dict[str, Any]]:
         """
         Executes complete preprocessing on the provided dataframe.
+
+        NOTE: when called directly (defer_fitted_steps=False), duplicate-column detection
+        and mean/median imputation are learned from ALL rows, including rows that will later
+        form the test set. For leakage-free experiments use fit_transform_split(), which
+        defers those data-dependent steps until after the train/test split.
+
         Returns:
             X (features DataFrame)
             y (binary target Series: 0=benign, 1=attack)
@@ -155,7 +162,7 @@ class PreprocessingPipeline:
 
         # 6. Detect and Remove Duplicate Feature Columns
         self.dropped_duplicate_cols_ = []
-        if self.remove_duplicate_cols:
+        if self.remove_duplicate_cols and not defer_fitted_steps:
             dup_col_pairs = detect_duplicate_columns(df_features)
             for c1, c2 in dup_col_pairs:
                 if c2 in df_features.columns:
@@ -176,6 +183,9 @@ class PreprocessingPipeline:
             num_dropped_missing = int(has_nan.sum())
             df_features = df_features.loc[~has_nan].reset_index(drop=True)
             y_raw = y_raw.loc[~has_nan].reset_index(drop=True)
+        elif defer_fitted_steps:
+            # Imputation values are learned from the training partition in fit_transform_split()
+            self.imputation_values_ = {}
         else:
             # Impute per column
             self.imputation_values_ = {}
@@ -300,3 +310,69 @@ class PreprocessingPipeline:
             "n_features": len(X.columns),
             "feature_names": list(X.columns),
         }
+
+    def fit_transform_split(
+        self,
+        raw_df: pd.DataFrame,
+        label_col: Optional[str] = None,
+        custom_attack_mapping: Optional[Dict[str, int]] = None,
+    ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        """
+        Leakage-free preprocessing: row-level cleaning, then the stratified split, then
+        data-dependent steps (duplicate-column detection, mean/median imputation) learned
+        from the TRAINING partition only and applied unchanged to the test partition.
+
+        Duplicate rows are removed before splitting, so identical flows cannot appear in
+        both partitions.
+
+        Returns (split_data, summary).
+        """
+        X, y, y_raw, summary = self.fit_transform(
+            raw_df, label_col=label_col, custom_attack_mapping=custom_attack_mapping,
+            defer_fitted_steps=True,
+        )
+        split = self.split_data(X, y, y_raw)
+        X_train, X_test = split["X_train"], split["X_test"]
+
+        # 1. Duplicate feature columns, judged on training data only
+        self.dropped_duplicate_cols_ = []
+        if self.remove_duplicate_cols:
+            for c1, c2 in detect_duplicate_columns(X_train):
+                if c2 not in self.dropped_duplicate_cols_:
+                    self.dropped_duplicate_cols_.append(c2)
+            if self.dropped_duplicate_cols_:
+                X_train = X_train.drop(columns=self.dropped_duplicate_cols_)
+                X_test = X_test.drop(columns=self.dropped_duplicate_cols_)
+
+        # 2. Imputation statistics, fitted on training data only
+        test_rows_with_missing = int(X_test.isna().any(axis=1).sum())
+        self.imputation_values_ = {}
+        if self.missing_strategy != "drop_rows":
+            for col in X_train.columns:
+                if self.missing_strategy == "mean":
+                    val = float(X_train[col].mean())
+                elif self.missing_strategy == "zero":
+                    val = 0.0
+                else:
+                    val = float(X_train[col].median())
+                if np.isnan(val):
+                    val = 0.0
+                self.imputation_values_[col] = val
+            X_train = X_train.fillna(self.imputation_values_)
+            X_test = X_test.fillna(self.imputation_values_)
+
+        self.feature_names_ = list(X_train.columns)
+        split.update({
+            "X_train": X_train,
+            "X_test": X_test,
+            "n_features": len(self.feature_names_),
+            "feature_names": self.feature_names_,
+        })
+        summary.update({
+            "final_features": len(self.feature_names_),
+            "duplicate_columns_removed": list(self.dropped_duplicate_cols_),
+            "fitted_on": "training partition only",
+            "test_rows_with_missing_before_imputation": test_rows_with_missing,
+        })
+        self.preprocessing_summary_ = summary
+        return split, summary

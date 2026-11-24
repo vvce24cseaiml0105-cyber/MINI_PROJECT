@@ -10,7 +10,7 @@ import pandas as pd
 from scipy.stats import iqr
 
 from src.config import SYNOPSIS_KEY_ATTACKS, SYNOPSIS_KEY_FEATURES
-from src.validation import find_matching_feature
+from src.validation import find_matching_feature, safe_rate
 
 
 def summarize_robustness_metrics(ers_values: List[float]) -> Dict[str, Optional[float]]:
@@ -34,7 +34,7 @@ def summarize_robustness_metrics(ers_values: List[float]) -> Dict[str, Optional[
         "count": len(arr),
         "mean": float(np.mean(arr)),
         "median": float(np.median(arr)),
-        "std": float(np.std(arr, ddof=1)) if len(arr) > 1 else 0.0,
+        "std": float(np.std(arr, ddof=1)) if len(arr) > 1 else None,  # sample std undefined for n < 2
         "iqr": float(iqr(arr)) if len(arr) > 1 else 0.0,
         "min": float(np.min(arr)),
         "max": float(np.max(arr)),
@@ -115,7 +115,7 @@ class RobustnessAnalyzer:
                     prec["target_feature"] = feat
                     raw_feature_records.append(prec)
 
-            pres_rate = (total_preserved / total_valid) if total_valid > 0 else 0.0
+            pres_rate = safe_rate(total_preserved, total_valid)
             stats = summarize_robustness_metrics(all_ers)
 
             feature_summaries.append({
@@ -212,7 +212,7 @@ class RobustnessAnalyzer:
                     prec["attack_category"] = attack_name
                     raw_attack_records.append(prec)
 
-            pres_rate = (total_preserved / total_valid) if total_valid > 0 else 0.0
+            pres_rate = safe_rate(total_preserved, total_valid)
             stats = summarize_robustness_metrics(all_ers)
 
             attack_summaries.append({

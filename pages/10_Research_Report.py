@@ -10,6 +10,7 @@ import time
 
 from src.ui_helpers import apply_theme, render_header, render_empty_state
 from src.config import PALETTE, ERS_FORMULA_VERSION, ERS_DEFINITION_TITLE
+from src.validation import format_rate
 from src.report_generator import (
     generate_pdf_report,
     export_experiment_json,
@@ -154,7 +155,7 @@ with tab_p2:
         st.table(pd.DataFrame([
             {
                 "Feature": f["feature"],
-                "Preservation Rate": f"{f['preservation_rate']:.1%}",
+                "Preservation Rate": format_rate(f['preservation_rate']),
                 "Mean ERS": f"{f['mean_ers']:.4f}" if f['mean_ers'] is not None else "N/A",
                 "Median ERS": f"{f['median_ers']:.4f}" if f['median_ers'] is not None else "N/A",
             }

@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from src.config import FEATURE_CONSTRAINTS, SYNOPSIS_KEY_FEATURES
-from src.validation import validate_feature_value_constraint, normalize_column_name, PerturbationError
+from src.validation import validate_feature_value_constraint, normalize_column_name, PerturbationError, safe_rate
 from src.ers import compute_ers
 
 
@@ -220,7 +220,7 @@ class PerturbationExperiment:
             })
 
         # Calculate Preservation Rate
-        preservation_rate = (preserved_count / valid_count) if valid_count > 0 else 0.0
+        preservation_rate = safe_rate(preserved_count, valid_count)
 
         # Filter qualifying results for robustness analysis
         if only_preserve_predictions:
@@ -232,7 +232,7 @@ class PerturbationExperiment:
 
         mean_ers = float(np.mean(ers_scores)) if ers_scores else None
         median_ers = float(np.median(ers_scores)) if ers_scores else None
-        std_ers = float(np.std(ers_scores)) if ers_scores else None
+        std_ers = float(np.std(ers_scores, ddof=1)) if len(ers_scores) > 1 else None  # sample std; N/A for n < 2
 
         return {
             "feature_name": feature_name,

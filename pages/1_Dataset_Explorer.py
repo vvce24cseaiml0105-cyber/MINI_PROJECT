@@ -31,7 +31,7 @@ render_header("Dataset Explorer & CICIDS2017 Schema Diagnostics")
 st.markdown("### 📁 Dataset Ingestion & Pre-Ingestion Analysis")
 
 # Ingestion Options Tab
-tabs = st.tabs(["📤 Upload Custom CICIDS2017 CSV", "🧪 Load Validated Benchmark Dataset",
+tabs = st.tabs(["📤 Upload Custom CICIDS2017 CSV", "🧪 Load Synthetic Demo Dataset",
                 "💽 Load from Local Folder (large files)"])
 
 with tabs[0]:
@@ -175,22 +175,23 @@ with tabs[2]:
 with tabs[1]:
     st.markdown(
         """
-        **Instant Research Evaluation:** Generate and load a standardized, schema-compliant 
-        CICIDS2017 benchmark dataset containing 1,500 realistic flow records.
-        - **Classes included:** BENIGN (60%), FTP-Patator (20%), SSH-Patator (20%).
-        - **Authentic columns:** Includes Destination Port, TCP flag counts, packet lengths, flow durations, and intentional duplicate columns.
+        **Synthetic demo data — for interface testing only.** Generates randomly sampled flows
+        that follow the CICIDS2017 column schema. These are **not** captured network traffic and
+        **not** CICIDS2017 records; do not report metrics computed on them as dataset results.
+        - **Generated classes:** BENIGN (60%), FTP-Patator (20%), SSH-Patator (20%).
+        - **Columns:** CICIDS2017 column names, including intentional duplicate columns.
         """
     )
     col_b1, col_b2 = st.columns([2, 1])
     with col_b1:
-        bench_size = st.slider("Benchmark Sample Count", min_value=500, max_value=5000, value=1500, step=250)
+        bench_size = st.slider("Synthetic Sample Count", min_value=500, max_value=5000, value=1500, step=250)
     with col_b2:
-        if st.button("⚡ Load Benchmark Dataset", use_container_width=True):
-            with st.spinner("Generating benchmark dataset..."):
+        if st.button("⚡ Generate Synthetic Demo Data", use_container_width=True):
+            with st.spinner("Generating synthetic demo data..."):
                 bench_df = generate_benchmark_cicids2017_dataset(n_samples=bench_size, random_seed=42)
                 st.session_state.raw_df = bench_df
                 st.session_state.dataset_meta = {
-                    "filename": "sample_cicids2017_benchmark.csv",
+                    "filename": "SYNTHETIC_demo_flows (not CICIDS2017)",
                     "file_size_bytes": bench_df.memory_usage(deep=True).sum(),
                     "file_size_mb": round(bench_df.memory_usage(deep=True).sum() / (1024 * 1024), 2),
                     "total_rows_in_file": len(bench_df),
@@ -198,16 +199,17 @@ with tabs[1]:
                     "total_columns": len(bench_df.columns),
                     "is_sampled": False,
                     "is_benchmark_sample": True,
+                    "is_synthetic": True,
                 }
-                st.session_state.experiment_log.append(f"Loaded CICIDS2017 benchmark ({bench_size} samples).")
-                st.success("✅ Benchmark dataset loaded! You can now explore the schema diagnostics below.")
+                st.session_state.experiment_log.append(f"Loaded SYNTHETIC demo data ({bench_size} samples, not CICIDS2017).")
+                st.success("✅ Synthetic demo data loaded (interface testing only). You can now explore the schema diagnostics below.")
                 st.rerun()
 
 st.markdown("---")
 
 # Display Active Dataset Diagnostics if loaded
 if st.session_state.raw_df is None:
-    st.info("ℹ️ No active dataset is currently loaded. Please upload a CSV file or load the benchmark dataset above.")
+    st.info("ℹ️ No active dataset is currently loaded. Please upload a CICIDS2017 CSV file, or generate synthetic demo data for interface testing.")
 else:
     df = st.session_state.raw_df
     meta = st.session_state.dataset_meta

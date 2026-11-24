@@ -134,3 +134,25 @@ def validate_feature_value_constraint(
             return False, f"Value {val_float} above maximum constraint {max_val}"
 
     return True, "Valid"
+
+
+def safe_rate(numerator: float, denominator: float) -> Optional[float]:
+    """
+    Returns numerator / denominator, or None when the denominator is zero.
+    A rate with no eligible denominator is undefined (reported as N/A), not 0.
+    """
+    if denominator is None or denominator == 0:
+        return None
+    return float(numerator) / float(denominator)
+
+
+def format_rate(rate: Optional[float], decimals: int = 1) -> str:
+    """Formats a rate as a percentage, or 'N/A' when the rate is undefined."""
+    if rate is None or (isinstance(rate, float) and np.isnan(rate)):
+        return "N/A"
+    return f"{rate:.{decimals}%}"
+
+
+def rate_to_percent(rate: Optional[float]) -> float:
+    """Converts a rate to a percentage for plotting; undefined rates become NaN (a gap, not 0)."""
+    return float("nan") if rate is None else rate * 100.0

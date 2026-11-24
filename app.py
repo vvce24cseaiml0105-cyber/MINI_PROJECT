@@ -249,15 +249,15 @@ with col_right:
             """
             You can either:
             - Navigate to **Dataset Explorer** in the sidebar to upload your own raw CICIDS2017 CSV file(s).
-            - Or click the button below to instantly load the **CICIDS2017 benchmark dataset** (1,500 realistic flow records including BENIGN, FTP-Patator, and SSH-Patator with all 78 standard flow columns).
+            - Or click the button below to load a **synthetic demo dataset** (1,500 generated flows that mimic the CICIDS2017 schema, with BENIGN / FTP-Patator / SSH-Patator labels). It is for testing the interface only; it is **not** CICIDS2017 data and must not be used for reported results.
             """
         )
-        if st.button("🚀 Load CICIDS2017 Benchmark Dataset Now", use_container_width=True):
-            with st.spinner("Generating and verifying benchmark CICIDS2017 dataset..."):
+        if st.button("🚀 Load Synthetic Demo Dataset (not real traffic)", use_container_width=True):
+            with st.spinner("Generating synthetic demo dataset..."):
                 bench_df = generate_benchmark_cicids2017_dataset(n_samples=1500, random_seed=42)
                 st.session_state.raw_df = bench_df
                 st.session_state.dataset_meta = {
-                    "filename": "sample_cicids2017_benchmark.csv",
+                    "filename": "SYNTHETIC_demo_flows (not CICIDS2017)",
                     "file_size_bytes": bench_df.memory_usage(deep=True).sum(),
                     "file_size_mb": round(bench_df.memory_usage(deep=True).sum() / (1024 * 1024), 2),
                     "total_rows_in_file": len(bench_df),
@@ -265,11 +265,12 @@ with col_right:
                     "total_columns": len(bench_df.columns),
                     "is_sampled": False,
                     "is_benchmark_sample": True,
+                    "is_synthetic": True,
                 }
                 st.session_state.experiment_log.append(
-                    f"Loaded CICIDS2017 benchmark dataset ({len(bench_df)} rows, {len(bench_df.columns)} columns)."
+                    f"Loaded SYNTHETIC demo dataset ({len(bench_df)} rows, {len(bench_df.columns)} columns)."
                 )
-            st.success("✅ CICIDS2017 benchmark dataset loaded successfully! Proceed to Data Preprocessing.")
+            st.success("✅ Synthetic demo dataset loaded (interface testing only, not CICIDS2017). Proceed to Data Preprocessing.")
             st.rerun()
     else:
         st.success(f"✅ Active Dataset: **{st.session_state.dataset_meta.get('filename')}**")

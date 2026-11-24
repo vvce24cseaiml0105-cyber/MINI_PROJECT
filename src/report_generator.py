@@ -27,6 +27,7 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import inch
 
 from src.config import ERS_FORMULA_VERSION, ERS_DEFINITION_TITLE, REPORTS_DIR
+from src.validation import format_rate
 
 
 def export_experiment_json(experiment_data: Dict[str, Any]) -> str:
@@ -165,7 +166,8 @@ def generate_pdf_report(
 
     cfg_data = [
         ["Parameter", "Configuration Value"],
-        ["Dataset File", str(ds_meta.get("filename", "CICIDS2017 Benchmark"))],
+        ["Dataset File", str(ds_meta.get("filename", "Unknown"))],
+        ["Data Source", "SYNTHETIC demo data (NOT CICIDS2017)" if ds_meta.get("is_synthetic") else "Uploaded CSV (as provided)"],
         ["Total Rows Loaded", str(prep_meta.get("initial_rows", "N/A"))],
         ["Final Cleaned Rows", str(prep_meta.get("final_rows", "N/A"))],
         ["Active Features", str(prep_meta.get("final_features", "N/A"))],
@@ -239,7 +241,7 @@ def generate_pdf_report(
             f_table_data.append([
                 str(f.get("feature", "")),
                 f"{f.get('preserved', 0)} / {f.get('valid', 0)}",
-                f"{f.get('preservation_rate', 0):.2%}",
+                format_rate(f.get('preservation_rate'), 2),
                 f"{f.get('mean_ers', 0):.4f}" if f.get('mean_ers') is not None else "N/A",
                 f"{f.get('median_ers', 0):.4f}" if f.get('median_ers') is not None else "N/A",
                 f"{f.get('std_ers', 0):.4f}" if f.get('std_ers') is not None else "N/A",
@@ -267,7 +269,7 @@ def generate_pdf_report(
             a_table_data.append([
                 str(a.get("attack_category", "")),
                 str(a.get("evaluated_samples", 0)),
-                f"{a.get('preservation_rate', 0):.2%}",
+                format_rate(a.get('preservation_rate'), 2),
                 f"{a.get('mean_ers', 0):.4f}" if a.get('mean_ers') is not None else "N/A",
                 f"{a.get('median_ers', 0):.4f}" if a.get('median_ers') is not None else "N/A",
             ])

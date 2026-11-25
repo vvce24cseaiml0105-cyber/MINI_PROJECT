@@ -104,7 +104,8 @@ def build(settings):
                        "Train / test": f"{meta['split']['n_train']:,} / {meta['split']['n_test']:,}",
                        "Held-out accuracy": f"{meta['model']['held_out_accuracy']:.4%}",
                        "Records": meta["n_records"], "Candidates": f"{meta['n_candidates_logged']:,}",
-                       "Attack cap": meta["sampling"].get("attack_cap"),
+                       "Attack cap": (f"{meta['sampling']['attack_cap']:,}"
+                                      if meta["sampling"].get("attack_cap") else "none"),
                        "Classes (sampled)": ", ".join(f"{k} {v:,}" for k, v in meta["sampling"]["sampled_per_class"].items())})
     return {"T1_conditions": pd.DataFrame(t1), "T2_dependency": pd.DataFrame(t2),
             "T3_confidence": pd.DataFrame(t3), "T4_runs": pd.DataFrame(t4)}

@@ -92,7 +92,9 @@ def breakdown(frame: pd.DataFrame, gcol: str, metric: str, title: str, out: Path
         ax.errorbar(d[mcol], y, xerr=[(d[mcol] - d["ci_low"]).fillna(0), (d["ci_high"] - d[mcol]).fillna(0)],
                     fmt=MARKERS[mode], color=COLORS[mode], markersize=7, markeredgecolor="white",
                     markeredgewidth=1.5, capsize=3, elinewidth=1.3, linestyle="none", label=NAMES[mode].split(" (")[0])
-    ax.set_yticks(range(len(groups)), groups)
+    n_rec = sub.groupby(gcol)["n_records_eligible"].max().reindex(groups)
+    ax.set_yticks(range(len(groups)), [f"{g}\n{int(n)} record{'s' if n != 1 else ''}" if pd.notna(n) else g
+                                       for g, n in zip(groups, n_rec)])
     ax.invert_yaxis()
     ax.set_xlabel(f"Mean {METRIC_NAME.get(metric, metric)}, label kept (95% CI)", fontsize=9, color=MUTED)
     ax.set_title(title, fontsize=10, color=INK, loc="left")

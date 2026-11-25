@@ -211,7 +211,29 @@ The project includes an automated test suite covering all 14 mandatory areas:
 pytest tests/ -v
 ```
 
-### Verified Test Areas (30 Tests Passed):
+The suite has grown with the research extension (dependency rules, coupled perturbation, confidence
+tolerances, robustness profiles, temporal split); run `python -m pytest -q` for the current count.
+
+### Research extension: dependency-aware, confidence-conditioned robustness study
+
+Command-line experiments live in `experiments/`; results go to `reports/` (git-ignored) and can be browsed
+on the **Robustness Profiles** dashboard page. The draft paper with all results is
+[docs/manuscript.md](docs/manuscript.md).
+
+| Step | Command |
+|---|---|
+| Main run, 5 seeds, random split | `bash experiments/phase7_launch.sh` |
+| Temporal split + Wednesday replication | `bash experiments/phase8_launch.sh` |
+| Seed summary and forest plot | `python -m experiments.summarize_seeds reports/phase7` |
+| Figures for one run | `python -m experiments.make_figures reports/phase7/seed_42 --metric ers` |
+| Near-duplicate leakage check | `python -m experiments.check_leakage --split temporal` |
+| Log-odds tolerance checks | `python -m experiments.check_margin_tolerances --csv <Tuesday CSV> --run reports/phase7/seed_42` |
+| Headline tables | `python -m experiments.build_results_tables --setting "Name=reports/phase7" ...` |
+
+The real CICIDS2017 CSVs are expected at `D:/` (see the launch scripts); the in-app "benchmark dataset" is
+synthetic and is not CICIDS2017.
+
+### Original Test Areas (first release):
 - `test_preprocessing.py`: Normalization, duplicate column removal, missing/inf value imputation, binary target encoding, feature order preservation.
 - `test_ers.py`: Mathematical identity ($\text{ERS}=1.0$), different vectors, zero-vectors edge case, symmetry, bounded $[0.0, 1.0]$, NaN/inf rejection.
 - `test_perturbation.py`: Port range enforcement ($0-65535$), binary TCP flags $\{0, 1\}$, count sanity checks.

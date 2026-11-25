@@ -1,8 +1,8 @@
 # Dependency-Consistent Perturbations and Confidence Tolerances in Local SHAP Robustness Evaluation for Flow-Based Intrusion Detection
 
 *Draft manuscript — generated from the experiment outputs in this repository. Every number below is
-reproducible with the commands in Appendix A. Sections marked **[TO FILL]** wait for runs that were still
-in progress when this draft was written.*
+reproducible with the commands in Appendix A. Research-question numbering is reconstructed from the
+project's working notes and should be aligned with the research plan before submission.*
 
 ---
 
@@ -26,7 +26,10 @@ detector's probabilities saturate; tolerances on the log-odds scale raise simila
 the L1 change of the explanation. Exact TreeSHAP has a repeatability noise floor of zero. We also report a
 negative finding about the data: brute-force attack flows in CICIDS2017 are near-duplicates of each other
 across the whole attack episode, so neither a random nor a temporal split yields test flows that are far
-from training flows. [TO FILL: one sentence on the temporal-split and Wednesday replication.]
+from training flows. The direction of every main effect is reproduced under a blocked temporal split
+(3 seeds) and on a second capture day with five DoS attack classes (Wednesday, 2 seeds), where the
+dependency effect is roughly three times larger (ERS −0.066, size-adjusted −0.045) and cosine similarity,
+inert on Tuesday, also drops.
 
 ---
 
@@ -225,8 +228,10 @@ agree; the gap opens from the second bin onward and is largest for the largest c
 
 Cosine similarity barely responds: attribution vectors for these flows are dominated by a few features,
 so their *direction* is stable while magnitudes and the identity of lower-ranked features shift. After
-size adjustment the cosine difference is indistinguishable from zero in two of five seeds. Which metric is
-reported therefore changes the conclusion's strength, which argues for reporting more than one.
+size adjustment the cosine difference is indistinguishable from zero in two of five seeds. This is
+dataset-specific: on Wednesday's DoS traffic cosine drops as much as the other metrics (Section 4.5).
+Which metric is reported therefore changes the conclusion's strength, which argues for reporting more
+than one.
 
 *Figure 1:* `reports/phase7/summary/seeds_forest.png` — per-seed E2 − E1 with CIs.
 *Figure 2:* `reports/phase7/seed_42/figures/change_size_ers.png` — ERS by input-change bin.
@@ -251,8 +256,10 @@ reported therefore changes the conclusion's strength, which argues for reporting
   93 % for E2.
 - **Circularity.** By SHAP additivity Δmargin = ΣΔφ, so |Δlog-odds| ≤ ‖Δφ‖₁. A log-odds filter is
   therefore partly a filter on the explanation change itself, and part of its "improvement" is by
-  construction. [TO FILL: rank correlation of |Δlog-odds| with L1 distance and the share of candidates near
-  the bound, from `reports/phase9_margin_checks.json`.] We report the log-odds results as a description of
+  construction. Empirically the link is strong: across 50,901 label-kept candidates (seed 42), the
+  Spearman correlation between |Δlog-odds| and the L1 explanation distance is 0.81 (and −0.81 with ERS);
+  the median ratio |Δlog-odds| / ‖Δφ‖₁ is 0.44, and 27 % of candidates lie within 10 % of the bound (the
+  maximum, 1.00003, exceeds 1 only by float32 round-off in the booster's margin). We report the log-odds results as a description of
   which perturbations remain, not as evidence that confident predictions have more robust explanations.
 
 ### 4.4 RQ3 — where the differences come from
@@ -281,9 +288,32 @@ By class (ERS E1 → E2): BENIGN 0.9896 → 0.9734, FTP-Patator 0.9829 → 0.952
 
 - **Across seeds.** All E1-vs-E2 and confidence-filter effects in Tables 2–3 have the same sign in all five
   seeds; between-seed SD of the matched ERS difference is 0.0036.
-- **Temporal split.** [TO FILL from `reports/paper_tables` — Tuesday, temporal split.]
-- **Second day (Wednesday, DoS family).** [TO FILL — Wednesday, temporal split, attack classes capped at
-  6,000 unique flows.]
+**Table 5. E2 − E1 across settings (mean over seeds [min, max]; seeds whose 95 % CI excludes 0).**
+
+| Setting (seeds) | Accuracy | ERS, matched | ERS, size-adjusted | Top-5, matched | Cosine, matched | Cosine, size-adj. |
+|---|---|---|---|---|---|---|
+| Tuesday, random (5) | 99.97–100 % | −0.0241 [−0.0290, −0.0200]; 5/5 | −0.0163; 5/5 | −0.0591; 5/5 | −0.0023; 5/5 | −0.0003; 3/5 |
+| Tuesday, temporal (3) | 99.62–99.95 % | −0.0215 [−0.0231, −0.0187]; 3/3 | −0.0125; 3/3 | −0.0513; 3/3 | −0.0018; 3/3 | +0.0002; 2/3 > 0 |
+| Wednesday, temporal (2) | 99.71–99.89 % | −0.0661 [−0.0665, −0.0658]; 2/2 | −0.0445; 2/2 | −0.0670; 2/2 | −0.0484; 2/2 | −0.0334; 2/2 |
+
+- **Across seeds.** All E1-vs-E2 and confidence-filter effects in Tables 2–3 have the same sign in all five
+  seeds; between-seed SD of the matched ERS difference is 0.0036.
+- **Temporal split (Tuesday).** Each class is split in file order (earliest 75 % train, 5 % purged, latest
+  20 % test). The dependency effect is slightly smaller but of the same sign in every seed and metric
+  except size-adjusted cosine, which is indistinguishable from zero as on the random split. Confidence
+  effects are unchanged in sign and similar in size (log-odds t = 0.1: E3 − E1 +0.0097, E4 − E2 +0.0212).
+- **Second day (Wednesday; DoS Hulk, GoldenEye, slowloris, Slowhttptest, Heartbleed).** Unique flows per
+  attack class are capped at 6,000 for run time (the day has 172,849 unique DoS Hulk flows); temporal split
+  as above; 50 records per class. Robustness is lower overall (E1 ERS 0.959 vs 0.987) and the dependency
+  effect is about three times larger, survives size adjustment (−0.045), and now also appears in cosine
+  similarity (−0.033 size-adjusted): for DoS flows, consistent perturbation changes the direction of the
+  attribution vector, not only its magnitudes. The slow-rate attacks are affected most (ERS E1 → E2, seed 42:
+  slowloris 0.955 → 0.871, Slowhttptest 0.955 → 0.876; Hulk 0.961 → 0.906; GoldenEye 0.965 → 0.914). The
+  probability filter is less inert than on Tuesday (E4 − E2 at |ΔP| ≤ 0.01: +0.012) but still far weaker
+  than the log-odds filter (+0.060 at t = 0.1, which keeps only 60 % of cells). Heartbleed has a single
+  eligible test record and supports no conclusion on its own.
+
+The full per-condition tables for all settings are in `reports/paper_tables/tables.md`.
 
 ---
 
@@ -319,14 +349,21 @@ correctly classified record — but it limits what the detector itself demonstra
    all of the size difference within bins, and L1 in training-std units is one of several possible size
    measures.
 5. **Log-odds circularity** (Section 4.3): the log-odds filter is partly a filter on the explanation.
-6. **Tolerance choice.** The log-odds tolerances were chosen from a pilot on test records. [TO FILL: check on
-   training records, `reports/phase9_margin_checks.json`.]
+6. **Tolerance choice.** The log-odds tolerances were chosen from a pilot on test records. Re-checked on
+   training records only (90 records, 20,105 label-kept candidates), they admit 70 / 84 / 92 % of
+   single-feature and 52 / 64 / 71 % of coupled candidates at t = 0.1 / 0.25 / 0.5: they span the
+   distribution of |Δlog-odds| rather than sitting in a saturated tail, so the choice does not depend on
+   the test data. (Median |Δlog-odds|: 0.00 single, 0.09 coupled; 90th percentile 0.41 and 1.58.)
 7. **Data.** Original CICIDS2017 CSVs with known extraction and labelling issues; class balance altered;
    row order used as a time proxy because the CSVs carry no timestamps; near-duplicate attack flows
    (Section 5).
-8. **Seeds are not independent samples.** They share the attack flows; seed agreement shows the result is
+8. **Replication scale.** The temporal-split (3 seeds) and Wednesday (2 seeds, 50 records per class,
+   attack classes capped at 6,000 unique flows) runs are smaller than the main run; they test direction and
+   rough size, not precise magnitudes. Detection on the other CICIDS2017 days, and on corrected
+   re-extractions of the data (Engelen et al.), is not evaluated.
+9. **Seeds are not independent samples.** They share the attack flows; seed agreement shows the result is
    not an artefact of one split, model or record sample, not that it generalises to other networks.
-9. **Related-work coverage.** Checked against abstracts only (Section 2).
+10. **Related-work coverage.** Checked against abstracts only (Section 2).
 
 ---
 

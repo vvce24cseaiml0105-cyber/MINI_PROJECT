@@ -53,6 +53,15 @@ Two design choices in that protocol are usually left implicit:
    is an obvious refinement, but the tolerance's scale (probability vs. log-odds) and its interaction with
    the explanation itself are rarely examined.
 
+The first choice was recently named as an open problem. AL-Essa et al. (2026) measured SHAP, DALEX and
+Integrated Gradients drift under FGSM/PGD attacks on CICIDS2017 and CICMalMem22. They note that their
+perturbations "are constrained by the ℓ∞ budget and the marginal scaled feature range, but not by the
+joint semantics of the underlying domain". They list as future work that "the perturbation model should
+be extended with domain constraints that preserve feature validity and the dependencies among derived
+flow ... statistics". They also leave the KernelSHAP sampling noise floor unquantified. This paper takes
+up the dependency question for prediction-preserving perturbations (Sections 3.2–3.3, 4.2) and measures
+the explainer noise floor directly (Section 4.1).
+
 This paper does not propose a new robustness score. It contributes a controlled comparison of these two
 choices, with matched candidates, explicit eligibility denominators, record-level uncertainty, and an
 explicit check of how much of each effect is explained by the size of the input change.
@@ -95,6 +104,16 @@ explanations for IDS models:
   zero-day conditions.
 
 None of these perturbs flows under dependency constraints.
+
+AL-Essa et al. (2026) measure attribution drift under classifier-directed FGSM and PGD attacks on deep
+networks, using top-k overlap, cosine and L1 metrics. They report drift separately for adversarial inputs
+whose label is preserved and for those whose label flips. On CICIDS2017 with label preserved, they report
+top-5 overlap falling from 0.91 to 0.60 as the PGD budget grows (Integrated Gradients, their Table 8). Their perturbations are adversarial, scaled to [0, 1]
+and not dependency-constrained, and SHAP is estimated with KernelExplainer. Ours are random,
+non-adversarial and dependency-consistent, and are explained with exact TreeSHAP on XGBoost. The two
+sets of numbers are therefore not directly comparable. Their remaining future-work items are not
+addressed here: explanation-directed attacks that preserve label and confidence, and other explanation
+paradigms.
 
 The closest study we found is Tolay (2026, arXiv 2608.10349, read in full). On CICIoT2023 it measures
 TreeSHAP stability for Decision Tree, Random Forest and XGBoost under "semantically constrained",
@@ -388,7 +407,12 @@ correctly classified record — but it limits what the detector itself demonstra
    re-extractions of the data (Engelen et al.), is not evaluated.
 9. **Seeds are not independent samples.** They share the attack flows; seed agreement shows the result is
    not an artefact of one split, model or record sample, not that it generalises to other networks.
-10. **Related-work coverage.** Checked against abstracts only (Section 2).
+10. **Not an attack.** Candidates are random draws, not optimised against the detector or the
+    explanation. The results show how much explanations move under realistic, prediction-preserving
+    changes, not the worst case an adversary could achieve. Explanation-directed attacks under the same
+    dependency constraints remain open (AL-Essa et al., 2026, future work 1).
+11. **Related-work coverage.** AL-Essa et al. (2026) and Tolay (2026) were read in full. The other works
+    were checked from abstracts, publisher pages or repository pages (Section 2).
 
 ---
 
@@ -436,45 +460,48 @@ python -m experiments.build_results_tables \
 Bibliographic details were checked against arXiv abstract pages, publisher pages or indexing records on
 2026-11-26. Entries marked † could not be checked against the publisher's page.
 
-1. Alvarez-Melis, D., & Jaakkola, T. S. (2018). On the robustness of interpretability methods. *ICML
+1. AL-Essa, M., Atoum, M., Imran, M., ALi, W. A., Alassaf, N., & Alsaadi, M. S. (2026). Evaluating the
+   robustness of explainable AI methods to adversarial attacks in intrusion and malware detection.
+   *Discover Artificial Intelligence*, 6, 1811. doi:10.1007/s44163-026-02587-0.
+2. Alvarez-Melis, D., & Jaakkola, T. S. (2018). On the robustness of interpretability methods. *ICML
    Workshop on Human Interpretability in Machine Learning*. arXiv:1806.08049.
-2. Bouke, M. A., Sayeed, M. S., Heng, S.-H., Abdullah, A., & Othman, M. (2026). Multi-level distributional
+3. Bouke, M. A., Sayeed, M. S., Heng, S.-H., Abdullah, A., & Othman, M. (2026). Multi-level distributional
    entropy from flow summary statistics for explainable network intrusion detection. arXiv:2606.29797.
-3. Bray, J. R., & Curtis, J. T. (1957). An ordination of the upland forest communities of southern
+4. Bray, J. R., & Curtis, J. T. (1957). An ordination of the upland forest communities of southern
    Wisconsin. *Ecological Monographs*, 27(4), 325–349.
-4. Chen, T., & Guestrin, C. (2016). XGBoost: A scalable tree boosting system. *Proc. 22nd ACM SIGKDD*,
+5. Chen, T., & Guestrin, C. (2016). XGBoost: A scalable tree boosting system. *Proc. 22nd ACM SIGKDD*,
    785–794.
-5. Engelen, G., Rimmer, V., & Joosen, W. (2021). Troubleshooting an intrusion detection dataset: The
+6. Engelen, G., Rimmer, V., & Joosen, W. (2021). Troubleshooting an intrusion detection dataset: The
    CICIDS2017 case study. *IEEE Security and Privacy Workshops (SPW)*, 7–12.
-6. Ghorbani, A., Abid, A., & Zou, J. (2019). Interpretation of neural networks is fragile. *Proc. AAAI*,
+7. Ghorbani, A., Abid, A., & Zou, J. (2019). Interpretation of neural networks is fragile. *Proc. AAAI*,
    33(01), 3681–3688. arXiv:1710.10547.
-7. Grini, A., Taheri, O., El Khamlichi, B., & El Fallah-Seghrouchni, A. (2025). Constrained network
+8. Grini, A., Taheri, O., El Khamlichi, B., & El Fallah-Seghrouchni, A. (2025). Constrained network
    adversarial attacks: Validity, robustness, and transferability. arXiv:2505.01328.
-8. Hermosilla, P., Berríos, S., & Allende-Cid, H. (2025). Explainable AI for forensic analysis: A
+9. Hermosilla, P., Berríos, S., & Allende-Cid, H. (2025). Explainable AI for forensic analysis: A
    comparative study of SHAP and LIME in intrusion detection models. *Applied Sciences*, 15(13), 7329.
    doi:10.3390/app15137329.
-9. † Ismail, S. M. M., Ahmed, M. U., & Begum, S. Evaluating explainable hybrid intrusion detection models
+10. † Ismail, S. M. M., Ahmed, M. U., & Begum, S. Evaluating explainable hybrid intrusion detection models
    under zero-day conditions. Venue and year to be confirmed (listed as MDPI *AI* 7(9):346 in our search
    notes; the publisher's page could not be reached).
-10. Kamath, S., Mittal, S., Deshpande, A., & Balasubramanian, V. N. (2024). Rethinking robustness of model
+11. Kamath, S., Mittal, S., Deshpande, A., & Balasubramanian, V. N. (2024). Rethinking robustness of model
     attributions. *Proc. AAAI*. arXiv:2312.10534.
-11. Lanvin, M., Gimenez, P.-F., Han, Y., Majorczyk, F., Mé, L., & Totel, É. (2023). Errors in the CICIDS2017
+12. Lanvin, M., Gimenez, P.-F., Han, Y., Majorczyk, F., Mé, L., & Totel, É. (2023). Errors in the CICIDS2017
     dataset and the significant differences in detection performances it makes. *CRiSIS 2022*, LNCS
     13857, Springer.
-12. † Liu, L., Engelen, G., Lynar, T., Essam, D., & Joosen, W. (2022). Error prevalence in NIDS datasets: A
+13. † Liu, L., Engelen, G., Lynar, T., Essam, D., & Joosen, W. (2022). Error prevalence in NIDS datasets: A
     case study on CIC-IDS-2017 and CSE-CIC-IDS-2018. *IEEE Conference on Communications and Network
     Security (CNS)*.
-13. Lundberg, S. M., & Lee, S.-I. (2017). A unified approach to interpreting model predictions. *Advances in
+14. Lundberg, S. M., & Lee, S.-I. (2017). A unified approach to interpreting model predictions. *Advances in
     Neural Information Processing Systems 30*.
-14. Lundberg, S. M., Erion, G., Chen, H., et al. (2020). From local explanations to global understanding
+15. Lundberg, S. M., Erion, G., Chen, H., et al. (2020). From local explanations to global understanding
     with explainable AI for trees. *Nature Machine Intelligence*, 2, 56–67.
-15. Munilla, J., & Khammas, R. M. (2026). Evaluation of explainable AI in IoT intrusion detection systems
+16. Munilla, J., & Khammas, R. M. (2026). Evaluation of explainable AI in IoT intrusion detection systems
     under DeepFool adversarial conditions. *Sensors*, 26(10), 2924. doi:10.3390/s26102924.
-16. Sharafaldin, I., Lashkari, A. H., & Ghorbani, A. A. (2018). Toward generating a new intrusion detection
+17. Sharafaldin, I., Lashkari, A. H., & Ghorbani, A. A. (2018). Toward generating a new intrusion detection
     dataset and intrusion traffic characterization. *Proc. ICISSP*, 108–116.
-17. Sheatsley, R., Papernot, N., Weisman, M., Verma, G., & McDaniel, P. (2022). Adversarial examples in
+18. Sheatsley, R., Papernot, N., Weisman, M., Verma, G., & McDaniel, P. (2022). Adversarial examples in
     constrained domains. *Journal of Computer Security* (accepted). arXiv:2011.01183.
-18. Tolay, A. (2026). Beyond detection accuracy: Measuring explanation cost, stability, and utility for
+19. Tolay, A. (2026). Beyond detection accuracy: Measuring explanation cost, stability, and utility for
     resource-aware IoT intrusion detection. arXiv:2608.10349.
-19. Vitorino, J., Oliveira, N., & Praça, I. (2022). Adaptative perturbation patterns: Realistic adversarial
+20. Vitorino, J., Oliveira, N., & Praça, I. (2022). Adaptative perturbation patterns: Realistic adversarial
     learning for robust intrusion detection. *Future Internet*, 14(4), 108. doi:10.3390/fi14040108.

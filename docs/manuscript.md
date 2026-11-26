@@ -72,8 +72,8 @@ explicit check of how much of each effect is explained by the size of the input 
 
 ## 2. Related work
 
-*Scope note: the overlap check below was done against abstracts and search excerpts, not full texts;
-claims of novelty must be re-checked against the full papers before submission.*
+*Scope note: arXiv 2608.10349 was read in full. The other works were checked from abstracts and search
+excerpts only, so novelty claims must be re-checked against their full texts before submission.*
 
 **Explanation robustness.** Alvarez-Melis and Jaakkola (2018) framed explanation robustness as local
 Lipschitz stability and showed that LIME and SHAP can be unstable. Ghorbani, Abid and Zou (AAAI 2019)
@@ -85,11 +85,24 @@ one reason we report it alongside an L1-based and a cosine measure rather than a
 **Explanation stability in intrusion detection.** Several recent studies measure SHAP stability for IDS
 models: under DeepFool adversarial perturbations for IoT IDS (Sensors, 2026), across seeds and background
 sizes for a hybrid zero-day detector (MDPI AI), across cross-validation folds (arXiv 2606.29797), and for
-tree models under small input perturbations on UNSW-NB15 (Applied Sciences 15(13):7329). A 2026 preprint
-measures explanation cost, stability and utility for resource-aware IoT IDS (arXiv 2608.10349); we could
-not access its full method and it must be compared in detail before any novelty claim. To our knowledge
-from these sources, none conditions the robustness measurement on the arithmetic consistency of the
-perturbed flow, which is the focus here — but this is a hedged statement, not an established gap.
+tree models under small input perturbations on UNSW-NB15 (Applied Sciences 15(13):7329).
+
+The closest study we found is Tolay (2026, arXiv 2608.10349, read in full). On CICIoT2023 it measures
+TreeSHAP stability for Decision Tree, Random Forest and XGBoost under "semantically constrained",
+prediction-preserving perturbations. Its design shares several elements with ours: 100 base observations,
+ten candidates each, acceptance only if the predicted class is unchanged and |Δp(attack)| ≤ 0.05, top-5
+Jaccard, cosine and normalised-L1 metrics, and a bootstrap over base observations rather than over
+perturbation pairs. These elements are therefore not contributions of the present paper. The designs
+differ as follows. Tolay adds Gaussian noise (σ = 0.01·IQR) to nine continuous traffic statistics
+independently, with clipping and non-negativity as the only constraints; derived features are not
+recomputed and inter-feature identities are not checked. It also uses a single probability tolerance,
+whereas we profile probability and log-odds tolerances. Tolay reports that XGBoost had the lowest top-5
+stability of the three models (mean pair-level Jaccard 0.78), which agrees in direction with our levels. On our data, probability tolerances of this size remove almost
+no label-preserving candidates, because P(attack) is saturated (Section 4.3). Whether the same holds on
+CICIoT2023 is untested.
+To our knowledge from these sources, no study compares robustness with and without enforcing the
+arithmetic consistency of the perturbed flow, which is the focus here. This is a hedged statement, not an
+established gap.
 
 **Constraint-aware perturbation of network flows.** The adversarial-examples literature has established
 that network-flow features obey domain constraints and that ignoring them overstates vulnerability: e.g.
@@ -416,7 +429,7 @@ python -m experiments.build_results_tables \
 - Adversarial Examples in Constrained Domains. arXiv:2011.01183.
 - Adaptative Perturbation Patterns: Realistic Adversarial Learning for Robust Intrusion Detection. arXiv:2203.04234.
 - Constrained Network Adversarial Attacks: Validity, Robustness, and Transferability. arXiv:2505.01328.
-- Beyond Detection Accuracy: Measuring Explanation Cost, Stability, and Utility for Resource-Aware IoT Intrusion Detection. arXiv:2608.10349.
+- Tolay, A. (2026). Beyond Detection Accuracy: Measuring Explanation Cost, Stability, and Utility for Resource-Aware IoT Intrusion Detection. arXiv:2608.10349.
 - Evaluation of Explainable AI in IoT Intrusion Detection Systems Under DeepFool Adversarial Conditions. Sensors 26(10):2924, 2026.
 - Explainable AI for Forensic Analysis: A Comparative Study of SHAP and LIME in Intrusion Detection Models. Applied Sciences 15(13):7329, 2025.
 - Evaluating Explainable Hybrid Intrusion Detection Models Under Zero-Day Conditions. AI 7(9):346.

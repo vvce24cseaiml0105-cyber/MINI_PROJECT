@@ -79,13 +79,22 @@ excerpts only, so novelty claims must be re-checked against their full texts bef
 Lipschitz stability and showed that LIME and SHAP can be unstable. Ghorbani, Abid and Zou (AAAI 2019)
 showed that attributions of neural networks can be changed substantially by perturbations that keep the
 prediction, and introduced the top-k intersection metric we use as one of three similarity measures. Later
-work has criticised top-k intersection for over-penalising small local shifts (arXiv 2312.10534), which is
+work has criticised top-k intersection for over-penalising small local shifts (Kamath et al., AAAI 2024), which is
 one reason we report it alongside an L1-based and a cosine measure rather than alone.
 
-**Explanation stability in intrusion detection.** Several recent studies measure SHAP stability for IDS
-models: under DeepFool adversarial perturbations for IoT IDS (Sensors, 2026), across seeds and background
-sizes for a hybrid zero-day detector (MDPI AI), across cross-validation folds (arXiv 2606.29797), and for
-tree models under small input perturbations on UNSW-NB15 (Applied Sciences 15(13):7329).
+**Explanation stability in intrusion detection.** Several recent studies examine the stability of SHAP
+explanations for IDS models:
+
+- Munilla and Khammas (2026) evaluate SHAP and LIME robustness under DeepFool adversarial perturbations
+  for IoT IDS.
+- Bouke et al. (2026) report Spearman correlations of 0.84–0.94 between global SHAP rankings across
+  cross-validation folds on four benchmarks, including CICIDS2017.
+- Hermosilla, Berríos and Allende-Cid (2025) compare the stability and coherence of SHAP and LIME
+  explanations for XGBoost and TabNet on UNSW-NB15.
+- Ismail, Ahmed and Begum report a stability analysis of explanations for hybrid detectors under
+  zero-day conditions.
+
+None of these perturbs flows under dependency constraints.
 
 The closest study we found is Tolay (2026, arXiv 2608.10349, read in full). On CICIoT2023 it measures
 TreeSHAP stability for Decision Tree, Random Forest and XGBoost under "semantically constrained",
@@ -97,18 +106,20 @@ differ as follows. Tolay adds Gaussian noise (σ = 0.01·IQR) to nine continuous
 independently, with clipping and non-negativity as the only constraints; derived features are not
 recomputed and inter-feature identities are not checked. It also uses a single probability tolerance,
 whereas we profile probability and log-odds tolerances. Tolay reports that XGBoost had the lowest top-5
-stability of the three models (mean pair-level Jaccard 0.78), which agrees in direction with our levels. On our data, probability tolerances of this size remove almost
-no label-preserving candidates, because P(attack) is saturated (Section 4.3). Whether the same holds on
-CICIoT2023 is untested.
+stability of the three models (mean pair-level Jaccard 0.78), which agrees in direction with our levels. On our data, probability tolerances of this size remove
+almost no label-preserving candidates, because P(attack) is saturated (Section 4.3). Whether the same
+holds on CICIoT2023 is untested.
+
 To our knowledge from these sources, no study compares robustness with and without enforcing the
 arithmetic consistency of the perturbed flow, which is the focus here. This is a hedged statement, not an
 established gap.
 
 **Constraint-aware perturbation of network flows.** The adversarial-examples literature has established
 that network-flow features obey domain constraints and that ignoring them overstates vulnerability: e.g.
-"Adversarial Examples in Constrained Domains" (arXiv 2011.01183), adaptive perturbation patterns for
-realistic adversarial learning (arXiv 2203.04234), and constrained network attacks with dependency
-validation (arXiv 2505.01328), which reports large drops in attack success once constraints are enforced.
+Sheatsley et al. (2022) on adversarial examples in constrained domains, Vitorino, Oliveira and Praça (2022)
+on adaptive perturbation patterns for realistic adversarial learning, and Grini et al. (2025) on
+constrained network attacks with dependency validation, who report large drops in attack success once
+constraints are enforced.
 Our dependency rules and coupled perturbation follow the same idea; the difference is the target quantity
 (explanation similarity under label-preserving perturbation, not attack success).
 
@@ -119,7 +130,8 @@ our rule validation (Section 3.2) found the relationships we rely on hold in ≥
 them encodes an extraction quirk (Section 3.2, rule S15).
 
 **Metric.** The explanation robustness score (ERS) used here is one minus a normalised symmetric L1
-distance; for non-negative vectors it equals Bray–Curtis similarity. It is not a contribution of this work.
+distance; for non-negative vectors it equals Bray–Curtis similarity (Bray and Curtis, 1957). It is not a
+contribution of this work.
 
 ---
 
@@ -127,14 +139,14 @@ distance; for non-negative vectors it equals Bray–Curtis similarity. It is not
 
 ### 3.1 Data and detector
 
-- **Data.** CICIDS2017 Tuesday CSV (445,909 flows). Exact duplicate rows are removed first; all unique
+- **Data.** CICIDS2017 (Sharafaldin, Lashkari and Ghorbani, 2018), Tuesday CSV (445,909 flows). Exact duplicate rows are removed first; all unique
   attack flows are kept (FTP-Patator 5,933, SSH-Patator 3,219) and BENIGN is sampled 1:1 (9,152). No
   feature vector appears under two labels. Class balance is altered on purpose; detector metrics are not
   deployment estimates.
 - **Preprocessing.** Duplicate-column detection and imputation are fitted on the training partition only
   and applied unchanged to the test partition.
-- **Detector.** XGBoost binary classifier (BENIGN vs. attack); held-out accuracy 99.97–100 % across seeds.
-- **Explainer.** Exact TreeSHAP on the raw margin (log-odds), so attributions satisfy
+- **Detector.** XGBoost (Chen and Guestrin, 2016) binary classifier (BENIGN vs. attack); held-out accuracy 99.97–100 % across seeds.
+- **Explainer.** Exact TreeSHAP (Lundberg and Lee, 2017; Lundberg et al., 2020) on the raw margin (log-odds), so attributions satisfy
   margin = E + Σφ. A stale expected value in SHAP 0.53 (reported as logit(base_score) until the first
   call) was found and corrected by a warm-up call; tests verify additivity.
 
@@ -419,19 +431,50 @@ python -m experiments.build_results_tables \
   --setting "Wednesday, temporal split=reports/phase8/wednesday"
 ```
 
-## References (to be verified and formatted)
+## References
 
-- D. Alvarez-Melis, T. S. Jaakkola. On the Robustness of Interpretability Methods. ICML WHI Workshop, 2018. arXiv:1806.08049.
-- A. Ghorbani, A. Abid, J. Zou. Interpretation of Neural Networks Is Fragile. AAAI 2019. arXiv:1710.10547.
-- Locality-sensitive evaluation of attribution robustness (critique of top-k intersection). arXiv:2312.10534.
-- G. Engelen, V. Rimmer, W. Joosen. Troubleshooting an Intrusion Detection Dataset: the CICIDS2017 Case Study. IEEE SPW 2021.
-- M. Lanvin et al. Errors in the CICIDS2017 Dataset and the Significant Differences in Detection Performances It Makes. CRiSIS 2022 (LNCS, 2023).
-- Adversarial Examples in Constrained Domains. arXiv:2011.01183.
-- Adaptative Perturbation Patterns: Realistic Adversarial Learning for Robust Intrusion Detection. arXiv:2203.04234.
-- Constrained Network Adversarial Attacks: Validity, Robustness, and Transferability. arXiv:2505.01328.
-- Tolay, A. (2026). Beyond Detection Accuracy: Measuring Explanation Cost, Stability, and Utility for Resource-Aware IoT Intrusion Detection. arXiv:2608.10349.
-- Evaluation of Explainable AI in IoT Intrusion Detection Systems Under DeepFool Adversarial Conditions. Sensors 26(10):2924, 2026.
-- Explainable AI for Forensic Analysis: A Comparative Study of SHAP and LIME in Intrusion Detection Models. Applied Sciences 15(13):7329, 2025.
-- Evaluating Explainable Hybrid Intrusion Detection Models Under Zero-Day Conditions. AI 7(9):346.
-- Multi-Level Distributional Entropy from Flow Summary Statistics for Explainable Network Intrusion Detection. arXiv:2606.29797.
-- S. M. Lundberg et al. From local explanations to global understanding with explainable AI for trees. Nature Machine Intelligence, 2020 (TreeSHAP).
+Bibliographic details were checked against arXiv abstract pages, publisher pages or indexing records on
+2026-11-26. Entries marked † could not be checked against the publisher's page.
+
+1. Alvarez-Melis, D., & Jaakkola, T. S. (2018). On the robustness of interpretability methods. *ICML
+   Workshop on Human Interpretability in Machine Learning*. arXiv:1806.08049.
+2. Bouke, M. A., Sayeed, M. S., Heng, S.-H., Abdullah, A., & Othman, M. (2026). Multi-level distributional
+   entropy from flow summary statistics for explainable network intrusion detection. arXiv:2606.29797.
+3. Bray, J. R., & Curtis, J. T. (1957). An ordination of the upland forest communities of southern
+   Wisconsin. *Ecological Monographs*, 27(4), 325–349.
+4. Chen, T., & Guestrin, C. (2016). XGBoost: A scalable tree boosting system. *Proc. 22nd ACM SIGKDD*,
+   785–794.
+5. Engelen, G., Rimmer, V., & Joosen, W. (2021). Troubleshooting an intrusion detection dataset: The
+   CICIDS2017 case study. *IEEE Security and Privacy Workshops (SPW)*, 7–12.
+6. Ghorbani, A., Abid, A., & Zou, J. (2019). Interpretation of neural networks is fragile. *Proc. AAAI*,
+   33(01), 3681–3688. arXiv:1710.10547.
+7. Grini, A., Taheri, O., El Khamlichi, B., & El Fallah-Seghrouchni, A. (2025). Constrained network
+   adversarial attacks: Validity, robustness, and transferability. arXiv:2505.01328.
+8. Hermosilla, P., Berríos, S., & Allende-Cid, H. (2025). Explainable AI for forensic analysis: A
+   comparative study of SHAP and LIME in intrusion detection models. *Applied Sciences*, 15(13), 7329.
+   doi:10.3390/app15137329.
+9. † Ismail, S. M. M., Ahmed, M. U., & Begum, S. Evaluating explainable hybrid intrusion detection models
+   under zero-day conditions. Venue and year to be confirmed (listed as MDPI *AI* 7(9):346 in our search
+   notes; the publisher's page could not be reached).
+10. Kamath, S., Mittal, S., Deshpande, A., & Balasubramanian, V. N. (2024). Rethinking robustness of model
+    attributions. *Proc. AAAI*. arXiv:2312.10534.
+11. Lanvin, M., Gimenez, P.-F., Han, Y., Majorczyk, F., Mé, L., & Totel, É. (2023). Errors in the CICIDS2017
+    dataset and the significant differences in detection performances it makes. *CRiSIS 2022*, LNCS
+    13857, Springer.
+12. † Liu, L., Engelen, G., Lynar, T., Essam, D., & Joosen, W. (2022). Error prevalence in NIDS datasets: A
+    case study on CIC-IDS-2017 and CSE-CIC-IDS-2018. *IEEE Conference on Communications and Network
+    Security (CNS)*.
+13. Lundberg, S. M., & Lee, S.-I. (2017). A unified approach to interpreting model predictions. *Advances in
+    Neural Information Processing Systems 30*.
+14. Lundberg, S. M., Erion, G., Chen, H., et al. (2020). From local explanations to global understanding
+    with explainable AI for trees. *Nature Machine Intelligence*, 2, 56–67.
+15. Munilla, J., & Khammas, R. M. (2026). Evaluation of explainable AI in IoT intrusion detection systems
+    under DeepFool adversarial conditions. *Sensors*, 26(10), 2924. doi:10.3390/s26102924.
+16. Sharafaldin, I., Lashkari, A. H., & Ghorbani, A. A. (2018). Toward generating a new intrusion detection
+    dataset and intrusion traffic characterization. *Proc. ICISSP*, 108–116.
+17. Sheatsley, R., Papernot, N., Weisman, M., Verma, G., & McDaniel, P. (2022). Adversarial examples in
+    constrained domains. *Journal of Computer Security* (accepted). arXiv:2011.01183.
+18. Tolay, A. (2026). Beyond detection accuracy: Measuring explanation cost, stability, and utility for
+    resource-aware IoT intrusion detection. arXiv:2608.10349.
+19. Vitorino, J., Oliveira, N., & Praça, I. (2022). Adaptative perturbation patterns: Realistic adversarial
+    learning for robust intrusion detection. *Future Internet*, 14(4), 108. doi:10.3390/fi14040108.

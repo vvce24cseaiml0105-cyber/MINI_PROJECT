@@ -9,7 +9,7 @@ import json
 import time
 
 from src.ui_helpers import apply_theme, render_header, render_empty_state
-from src.config import PALETTE, ERS_FORMULA_VERSION, ERS_DEFINITION_TITLE
+from src.config import PALETTE, ERS_FORMULA_VERSION, ERS_DEFINITION_TITLE, REPORTS_DIR, BASE_DIR
 from src.validation import format_rate
 from src.report_generator import (
     generate_pdf_report,
@@ -64,7 +64,7 @@ with c_exp1:
             data=pdf_bytes,
             file_name="XAI_IDS_Academic_Report.pdf",
             mime="application/pdf",
-            use_container_width=True,
+            width="stretch",
         )
     except Exception as e:
         st.error(f"PDF compilation error: {str(e)}")
@@ -89,7 +89,7 @@ with c_exp2:
         data=json_text.encode("utf-8"),
         file_name="xai_ids_experiment_archive.json",
         mime="application/json",
-        use_container_width=True,
+        width="stretch",
     )
 
 # 3. CSV Raw Data Download
@@ -118,7 +118,7 @@ with c_exp3:
         data=csv_text.encode("utf-8"),
         file_name="xai_ids_perturbation_log.csv",
         mime="text/csv",
-        use_container_width=True,
+        width="stretch",
     )
 
 # Live Preview of Research Report Sections
@@ -178,3 +178,54 @@ with tab_p3:
           - **SDG 16 (Peace, Justice & Strong Institutions):** Provides accountable and verifiable AI explanations.
         """
     )
+
+# Offline study results (E1-E4, produced by experiments/ scripts, not by this session)
+st.markdown("---")
+st.markdown("### 🧪 Study Results: Dependency Checks and Confidence Tolerances (E1–E4)")
+st.caption(
+    "These results come from the offline experiment runs on the real CICIDS2017 CSVs (reports/phase7, "
+    "reports/phase8), not from the interactive session above. Values are the mean over seeds, with "
+    "[min, max] over seeds in brackets. Per-seed 95% cluster-bootstrap CIs are in each run's summary "
+    "folder, and run-level charts are on the Robustness Profiles page."
+)
+
+TABLES_DIR = REPORTS_DIR / "paper_tables"
+MANUSCRIPT = BASE_DIR / "docs" / "manuscript.md"
+TABLE_INFO = {
+    "T2_dependency": ("Dependency effect: E2 − E1", "Coupled perturbation with enhanced checks minus "
+                      "single-feature perturbation with basic checks, on matched (record, feature) cells and "
+                      "after adjusting for input-change size."),
+    "T3_confidence": ("Confidence filter effect: E3 − E1, E4 − E2", "Change from adding a confidence "
+                      "tolerance, at each tolerance, on matched cells."),
+    "T1_conditions": ("Conditions", "Mean similarity and the share of cells with at least one eligible "
+                      "candidate, per condition."),
+    "T4_runs": ("Runs", "Records, candidates, split and held-out accuracy for every seed run."),
+}
+
+if not TABLES_DIR.exists():
+    st.info("No study tables found. Build them with `python -m experiments.build_results_tables` "
+            "(see README, Research extension).")
+else:
+    present = [k for k in TABLE_INFO if (TABLES_DIR / f"{k}.csv").exists()]
+    if present:
+        tabs = st.tabs([TABLE_INFO[k][0] for k in present])
+        for tab, key in zip(tabs, present):
+            with tab:
+                df = pd.read_csv(TABLES_DIR / f"{key}.csv")
+                st.caption(TABLE_INFO[key][1])
+                if "Setting" in df.columns and df["Setting"].nunique() > 1:
+                    pick = st.multiselect("Settings", list(df["Setting"].unique()),
+                                          default=list(df["Setting"].unique()), key=f"set_{key}")
+                    df = df[df["Setting"].isin(pick)]
+                st.dataframe(df, hide_index=True, width="stretch")
+
+    d1, d2 = st.columns(2)
+    with d1:
+        if (TABLES_DIR / "tables.md").exists():
+            st.download_button("⬇️ Download headline tables (Markdown)",
+                               data=(TABLES_DIR / "tables.md").read_bytes(),
+                               file_name="xai_ids_headline_tables.md", mime="text/markdown", width="stretch")
+    with d2:
+        if MANUSCRIPT.exists():
+            st.download_button("⬇️ Download manuscript draft (Markdown)", data=MANUSCRIPT.read_bytes(),
+                               file_name="xai_ids_manuscript.md", mime="text/markdown", width="stretch")

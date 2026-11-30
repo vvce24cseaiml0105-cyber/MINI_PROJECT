@@ -229,6 +229,12 @@ on the **Robustness Profiles** dashboard page. The draft paper with all results 
 | Near-duplicate leakage check | `python -m experiments.check_leakage --split temporal` |
 | Log-odds tolerance checks | `python -m experiments.check_margin_tolerances --csv <Tuesday CSV> --run reports/phase7/seed_42` |
 | Headline tables | `python -m experiments.build_results_tables --setting "Name=reports/phase7" ...` |
+| Gap extensions: explanation-directed search, LIME, counterfactuals | `bash experiments/gaps_launch.sh` |
+| Gap-extension seed summary, tables and figures | `python -m experiments.summarize_gaps --setting "Name=reports/gaps/tuesday" ...` |
+
+The gap extensions cover future-work items 1 and 3 of AL-Essa et al. (2026, *Discover AI* 6:1811):
+an attack that targets the explanation while keeping the label and confidence, and robustness of other
+explanation types. Results are on the **Gap Extensions** dashboard page.
 
 The real CICIDS2017 CSVs are expected at `D:/` (see the launch scripts); the in-app "benchmark dataset" is
 synthetic and is not CICIDS2017.

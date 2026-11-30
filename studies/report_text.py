@@ -28,7 +28,9 @@ SUMMARY = [
     "**P6 (generalisation):** the 32 rules hold on all eight capture days (≤ 0.015 % violations). Mining "
     "rediscovers them but also finds coincidences that fail on other days. The main result appears on four new "
     "days (ERS −0.021 to −0.058, every seed).",
-    "**P7 (LLM narratives):** implemented, tested and baselined; the Claude run awaits approval for billed calls.",
+    "**P7 (narrative explanations):** even a perfectly faithful narrative inherits SHAP's instability: the "
+    "features it cites change far more under consistent perturbation (Jaccard 0.79–0.89) than under "
+    "single-feature perturbation (0.96–0.98). The Claude comparison needs API credentials and was not run.",
     "**P8 (analyst study):** materials and app built and tested; running it needs ethics approval.",
 ]
 
@@ -180,18 +182,23 @@ P6_FINDINGS = [
 ]
 
 P7 = [
-    ("Status", "Implemented and tested; the Claude narrator has not been run, because it needs the anthropic "
-               "package, credentials and approval for billed API calls."),
+    ("Status", "Implemented and tested. The template baseline ran on all four seeds (Tuesday and Wednesday). The "
+               "Claude narrator has not been run: it needs Anthropic API credentials on this machine, and calls are "
+               "billed to the account owner. A small local open-weight model was considered and not used, because "
+               "a model small enough for this CPU would write weaker narratives than the study needs."),
     ("Design", "Narrators turn a flow's exact TreeSHAP attributions into a 3–5 sentence explanation. Scoring "
                "reads what an analyst reads: which feature names the text cites. Faithfulness is the share of "
                "cited features in the SHAP top-k and whether the top feature is cited first. Stability is the "
                "Jaccard overlap of cited features for a flow and its perturbed version. The Claude narrator uses "
                "claude-opus-5-5 at low effort with the server-side refusal fallback enabled; it runs only with "
                "--run-llm and stops at --max-calls."),
-    ("Baseline result", "The template narrator (Tuesday, 30 flows, 179 label-kept perturbations) is faithful by "
-                        "construction (1.0). Its cited-feature stability is 0.984 under single and 0.892 under "
-                        "coupled perturbation, mirroring SHAP's top-5 overlap (0.978 and 0.921). An LLM narrative "
-                        "that is less faithful or less stable than this baseline adds instability of its own."),
+    ("Baseline result", "The template narrator is faithful by construction (1.0 in every seed), so its "
+                        "instability is the instability a perfectly faithful narrative inherits from SHAP (Table 12). "
+                        "Under single perturbation the set of cited features stays almost the same (Jaccard "
+                        "0.96–0.98). Under coupled perturbation it changes noticeably (0.79–0.89), and on Wednesday the "
+                        "first feature named changes for 8–13 % of flows. An LLM narrative that is less faithful or "
+                        "less stable than this baseline adds instability of its own; that comparison is the open part "
+                        "of P7."),
     ("To run", "pip install anthropic; ant auth login (or set ANTHROPIC_API_KEY); "
                "python -m studies.run_p7_llm --csv D:/Tuesday-WorkingHours.pcap_ISCX.csv --seed 42 "
                "--records-per-class 10 --out reports/studies/p7_llm/tuesday/seed_42 --run-llm --max-calls 220 "
@@ -217,7 +224,8 @@ LIMITATIONS = [
     "Wednesday seed 7), P3 15–16 records per seed. Attack budgets are at most 384 queries.",
     "P5 uses small explainer sample sizes (LIME 1,000, KernelSHAP 200 with a 10-centroid background) and few "
     "records, so its noise floors are high and its intervals wide.",
-    "P7 (LLM) and P8 (people) are implemented but not run.",
+    "P7's Claude narrator (no API credentials on this machine) and P8 (needs ethics approval and participants) "
+    "are implemented but not run; P7's template baseline did run.",
     "All data are CICIDS2017 CSVs; generality beyond CICFlowMeter features is untested.",
 ]
 

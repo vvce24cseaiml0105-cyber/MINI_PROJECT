@@ -146,6 +146,22 @@ def p6():
     return piv, mined, json.loads((base / "run_metadata.json").read_text())
 
 
+def p7():
+    rows = []
+    for key, name in SETTINGS.items():
+        files = seeds("p7_llm", key, "summary.csv")
+        if not files:
+            continue
+        S = pd.concat([pd.read_csv(f).assign(seed=Path(f).parent.name) for f in files])
+        for (nar, mode), g in S.groupby(["narrator", "mode"], sort=False):
+            rows.append({"Setting": name, "Narrator": nar, "Perturbation": mode, "Seeds": g["seed"].nunique(),
+                         "Cited in SHAP top-k": rng(g["cited_in_shap_topk"]),
+                         "Cited-feature stability": rng(g["cited_jaccard"]),
+                         "Same first feature": rng(g["same_first_feature"].astype(float)),
+                         "SHAP top-5 overlap": rng(g["shap_top5_overlap"])})
+    return pd.DataFrame(rows)
+
+
 def main():
     out = output_dir("summary")
     md = ["# New studies: cross-seed tables", "",
@@ -156,6 +172,7 @@ def main():
     tables["P4_attack_grid"], tables["P4_transfer"], tables["P4_fairwash"] = p4()
     tables["P3_attacks_by_defence"], tables["P3_monitors"] = p3()
     tables["P5_explainers"], tables["P5_query_validity"] = p5()
+    tables["P7_narratives"] = p7()
     piv, mined, meta = p6()
     tables["P6_rule_violation_pct_by_day"], tables["P6_mined_rule_transfer"] = piv, mined
     for name, df in tables.items():

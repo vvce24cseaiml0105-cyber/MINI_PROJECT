@@ -213,6 +213,15 @@ def build():
 
     section(doc, "9. P7 — Narrative (LLM) explanations")
     labelled(doc, T.P7)
+    n7 = csv("P7_narratives")
+    if len(n7):
+        caption(doc, "Table 12. Narrative explanations: faithfulness and stability of the features they cite "
+                     "(mean over seeds [min, max]).")
+        table(doc, ["Setting", "Narrator", "Perturbation", "Seeds", "Cited in SHAP top-k", "Cited-feature stability",
+                    "Same first feature", "SHAP top-5 overlap"],
+              rows(n7.assign(Setting=n7.Setting.map(short)), ["Setting", "Narrator", "Perturbation", "Seeds",
+                   "Cited in SHAP top-k", "Cited-feature stability", "Same first feature", "SHAP top-5 overlap"]),
+              [1.8, 1.7, 1.9, 1.2, 2.3, 2.6, 2.4, 2.7])
     section(doc, "10. P8 — Analyst study materials")
     labelled(doc, T.P8)
     section(doc, "11. Limitations")

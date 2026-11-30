@@ -30,7 +30,8 @@ SUMMARY = [
     "days (ERS −0.021 to −0.058, every seed).",
     "**P7 (narrative explanations):** even a perfectly faithful narrative inherits SHAP's instability: the "
     "features it cites change far more under consistent perturbation (Jaccard 0.79–0.89) than under "
-    "single-feature perturbation (0.96–0.98). The Claude comparison needs API credentials and was not run.",
+    "single-feature perturbation (0.96–0.98). A free local LLM (Qwen2.5-1.5B) is mostly faithful (93 % of cited "
+    "features are in the SHAP top-k) but adds instability of its own (0.72 vs 0.87 under coupled perturbation).",
     "**P8 (analyst study):** materials and app built and tested; running it needs ethics approval.",
 ]
 
@@ -182,10 +183,11 @@ P6_FINDINGS = [
 ]
 
 P7 = [
-    ("Status", "Implemented and tested. The template baseline ran on all four seeds (Tuesday and Wednesday). The "
-               "Claude narrator has not been run: it needs Anthropic API credentials on this machine, and calls are "
-               "billed to the account owner. A small local open-weight model was considered and not used, because "
-               "a model small enough for this CPU would write weaker narratives than the study needs."),
+    ("Status", "Run. The template baseline ran on all four seeds (Tuesday and Wednesday). A real language model ran "
+               "free on this machine: Qwen2.5-1.5B-Instruct (Apache-2.0, open weights, greedy decoding so narratives "
+               "are reproducible) on a Tuesday subset of 9 flows and 53 label-kept perturbations, about one minute per "
+               "narrative on the CPU. The Claude narrator (claude-opus-5-5) is implemented but not run, because it needs "
+               "a paid API key."),
     ("Design", "Narrators turn a flow's exact TreeSHAP attributions into a 3–5 sentence explanation. Scoring "
                "reads what an analyst reads: which feature names the text cites. Faithfulness is the share of "
                "cited features in the SHAP top-k and whether the top feature is cited first. Stability is the "
@@ -196,9 +198,13 @@ P7 = [
                         "instability is the instability a perfectly faithful narrative inherits from SHAP (Table 12). "
                         "Under single perturbation the set of cited features stays almost the same (Jaccard "
                         "0.96–0.98). Under coupled perturbation it changes noticeably (0.79–0.89), and on Wednesday the "
-                        "first feature named changes for 8–13 % of flows. An LLM narrative that is less faithful or "
-                        "less stable than this baseline adds instability of its own; that comparison is the open part "
-                        "of P7."),
+                        "first feature named changes for 8–13 % of flows."),
+    ("LLM result", "On the same subset, the local LLM is mostly faithful: 93 % of the features it cites are in the SHAP "
+                   "top-k, and it always names the top feature first. But it adds instability of its own on top of "
+                   "SHAP's. Its cited-feature stability is 0.845 under single perturbation (template 0.926) and 0.719 under "
+                   "coupled perturbation (template 0.867), and the gap is largest under realistic, dependency-consistent "
+                   "changes. A narrative layer therefore amplifies explanation drift rather than smoothing it. Whether a "
+                   "larger model such as Claude does better remains open; the code is ready (--run-llm)."),
     ("To run", "pip install anthropic; ant auth login (or set ANTHROPIC_API_KEY); "
                "python -m studies.run_p7_llm --csv D:/Tuesday-WorkingHours.pcap_ISCX.csv --seed 42 "
                "--records-per-class 10 --out reports/studies/p7_llm/tuesday/seed_42 --run-llm --max-calls 220 "
@@ -224,8 +230,8 @@ LIMITATIONS = [
     "Wednesday seed 7), P3 15–16 records per seed. Attack budgets are at most 384 queries.",
     "P5 uses small explainer sample sizes (LIME 1,000, KernelSHAP 200 with a 10-centroid background) and few "
     "records, so its noise floors are high and its intervals wide.",
-    "P7's Claude narrator (no API credentials on this machine) and P8 (needs ethics approval and participants) "
-    "are implemented but not run; P7's template baseline did run.",
+    "P7's LLM comparison uses a small local model on one seed and 62 narratives; the Claude narrator (paid API) and "
+    "P8 (needs ethics approval and participants) are implemented but not run.",
     "All data are CICIDS2017 CSVs; generality beyond CICFlowMeter features is untested.",
 ]
 

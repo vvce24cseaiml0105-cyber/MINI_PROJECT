@@ -219,7 +219,8 @@ def build():
                      "(mean over seeds [min, max]).")
         table(doc, ["Setting", "Narrator", "Perturbation", "Seeds", "Cited in SHAP top-k", "Cited-feature stability",
                     "Same first feature", "SHAP top-5 overlap"],
-              rows(n7.assign(Setting=n7.Setting.map(short)), ["Setting", "Narrator", "Perturbation", "Seeds",
+              rows(n7.assign(Setting=n7.Setting.map(lambda s: "Tuesday (local-model subset)" if "local" in s else short(s))),
+                   ["Setting", "Narrator", "Perturbation", "Seeds",
                    "Cited in SHAP top-k", "Cited-feature stability", "Same first feature", "SHAP top-5 overlap"]),
               [1.8, 1.7, 1.9, 1.2, 2.3, 2.6, 2.4, 2.7])
     section(doc, "10. P8 — Analyst study materials")

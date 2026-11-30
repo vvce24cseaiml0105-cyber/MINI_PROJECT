@@ -48,6 +48,8 @@ def main():
     ap.add_argument("--records-per-class", type=int, default=5)
     ap.add_argument("--run-llm", action="store_true")
     ap.add_argument("--max-calls", type=int, default=120)
+    ap.add_argument("--local-llm", default=None, metavar="HF_MODEL_ID",
+                    help="also run a free local open-weight model, e.g. Qwen/Qwen2.5-1.5B-Instruct (no API, no cost)")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     out = guarded_out(args.out, "p7_llm")
@@ -74,6 +76,10 @@ def main():
     n_calls = len(X0) + len(P)
     print(f"{len(X0)} flows, {len(P)} label-kept perturbed flows: {n_calls} narratives per narrator", flush=True)
     llm_note = "not run (pass --run-llm to call the API)"
+    if args.local_llm:
+        from studies.llm_explanations import LocalNarrator
+        narrators.append(LocalNarrator(args.local_llm))
+        llm_note = f"local model {args.local_llm} (free, on this machine)"
     if args.run_llm:
         if n_calls > args.max_calls:
             raise SystemExit(f"{n_calls} calls needed, above --max-calls {args.max_calls}; lower --records-per-class")

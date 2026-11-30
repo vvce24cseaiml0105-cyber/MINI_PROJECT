@@ -22,7 +22,8 @@ from studies.guard import STUDY_REPORTS, output_dir  # noqa: E402
 
 SETTINGS = {"tuesday": "Tuesday, random split", "wednesday": "Wednesday, temporal split",
             "thursday_web": "Thursday web attacks, random split", "friday_ddos": "Friday DDoS, random split",
-            "friday_portscan": "Friday PortScan, random split", "friday_bot": "Friday bot, random split"}
+            "friday_portscan": "Friday PortScan, random split", "friday_bot": "Friday bot, random split",
+            "tuesday_local": "Tuesday, random split (local-model subset)"}
 
 
 def rng(s, d=3, signed=False):

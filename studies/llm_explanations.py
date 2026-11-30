@@ -86,6 +86,34 @@ class ClaudeNarrator:
         return "".join(b.text for b in response.content if b.type == "text").strip()
 
 
+class LocalNarrator:
+    """A free, locally run open-weight instruct model (Hugging Face transformers, CPU), same prompt as
+    ClaudeNarrator. Greedy decoding, so narratives are reproducible. Default: Qwen2.5-1.5B-Instruct
+    (Apache-2.0, no login needed; ~3 GB download on first use)."""
+
+    def __init__(self, model_id: str = "Qwen/Qwen2.5-1.5B-Instruct", max_new_tokens: int = 150, dtype: str = "float32"):
+        import torch
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+        self.torch = torch
+        self.name = model_id.split("/")[-1]
+        self.tok = AutoTokenizer.from_pretrained(model_id)
+        self.model = AutoModelForCausalLM.from_pretrained(model_id, dtype=getattr(torch, dtype))
+        self.model.eval()
+        self.max_new_tokens = max_new_tokens
+        self.calls = 0
+        self.refusals = 0
+
+    def __call__(self, names, values, phi, decision, margin) -> Optional[str]:
+        self.calls += 1
+        msgs = [{"role": "system", "content": SYSTEM},
+                {"role": "user", "content": prompt(decision, margin, attribution_table(names, values, phi))}]
+        ids = self.tok.apply_chat_template(msgs, add_generation_prompt=True, return_tensors="pt", return_dict=True)
+        with self.torch.no_grad():
+            out = self.model.generate(**ids, max_new_tokens=self.max_new_tokens, do_sample=False,
+                                      pad_token_id=self.tok.eos_token_id)
+        return self.tok.decode(out[0, ids["input_ids"].shape[1]:], skip_special_tokens=True).strip()
+
+
 def cited_features(text: Optional[str], names: Sequence[str]) -> List[str]:
     """Feature names mentioned in the text, in order of first mention (longest names matched first,
     so 'Fwd Packet Length Mean' is not also counted as 'Packet Length Mean')."""

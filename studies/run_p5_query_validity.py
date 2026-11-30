@@ -195,7 +195,7 @@ def main():
             "n_records": int(len(chosen)), "n_pairs": int(len(P)), "query_validity": qstats,
             "lime_samples": args.lime_samples, "kshap_samples": args.kshap_samples, "features": FEATURES,
             "runtime_seconds": round(time.time() - t0, 1)}
-    (out / "run_metadata.json").write_text(json.dumps(meta, indent=2, default=str), encoding="utf-8")
+    (out / "study_metadata.json").write_text(json.dumps(meta, indent=2, default=str), encoding="utf-8")
     _log(f"done -> {out}")
 
 

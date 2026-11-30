@@ -134,7 +134,7 @@ def main():
             "repaired_rule_pass_rate": float(rule_ok.mean()),
             "realisable_rate": M.groupby("mode")["realisable"].mean().to_dict(),
             "runtime_seconds": round(time.time() - t0, 1)}
-    (out / "run_metadata.json").write_text(json.dumps(meta, indent=2, default=str), encoding="utf-8")
+    (out / "study_metadata.json").write_text(json.dumps(meta, indent=2, default=str), encoding="utf-8")
     _log(t0, f"realisable: {meta['realisable_rate']}; done -> {out}")
 
 

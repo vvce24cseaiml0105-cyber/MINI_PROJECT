@@ -46,7 +46,7 @@ def seeds(study, setting, pattern):
 def p1(study="p1_realisability"):
     rates, eff = [], []
     for key, name in SETTINGS.items():
-        metas = [json.loads(Path(f).read_text()) for f in seeds(study, key, "run_metadata.json")]
+        metas = [json.loads(Path(f).read_text()) for f in seeds(study, key, "study_metadata.json")]
         if not metas:
             continue
         for mode in ("single", "coupled", "coupled_repaired"):
@@ -125,7 +125,7 @@ def p5():
             rows.append({"Setting": name, "Variant": v, "Quantity": qty, "Metric": m,
                          "Value": rng(g["mean"], 3, qty.startswith("coupled")),
                          "Seeds": kn(g) if qty.startswith("coupled") else ""})
-        for f in seeds("p5_query_validity", key, "run_metadata.json"):
+        for f in seeds("p5_query_validity", key, "study_metadata.json"):
             d = json.loads(Path(f).read_text())
             for v, s in d["query_validity"].items():
                 q.append({"Setting": name, "Seed": Path(f).parent.name, "Variant": v,
@@ -144,7 +144,7 @@ def p6():
     mined = E.groupby("day", sort=False).agg(rules=("violation_rate", "size"),
                                               violated_over_0_1pct=("violation_rate", lambda s: int((s > 1e-3).sum())),
                                               max_violation=("violation_rate", "max")).reset_index()
-    return piv, mined, json.loads((base / "run_metadata.json").read_text())
+    return piv, mined, json.loads((base / "study_metadata.json").read_text())
 
 
 def p7():

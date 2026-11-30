@@ -85,7 +85,7 @@ def main():
     meta = {"days": DAYS, "flows_per_day": sizes, "sample": args.sample, "mine_day": args.mine_day,
             "n_mined": int(len(mined)), "mined_by_kind": mined["kind"].value_counts().to_dict() if len(mined) else {},
             "rediscovered_hand_rules": redis, "runtime_seconds": round(time.time() - t0, 1)}
-    (out / "run_metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    (out / "study_metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     print(f"done -> {out}")
 
 

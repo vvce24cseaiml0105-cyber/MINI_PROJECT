@@ -110,7 +110,7 @@ def main():
     summ.to_csv(out / "summary.csv")
     meta = {"seed": args.seed, "csv": args.csv, "n_flows": int(len(X0)), "n_pairs": int(len(P)), "llm": llm_note,
             "llm_calls": getattr(narrators[-1], "calls", 0), "llm_refusals": getattr(narrators[-1], "refusals", 0)}
-    (out / "run_metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    (out / "study_metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     print(summ.round(3).to_string())
 
 

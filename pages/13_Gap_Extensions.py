@@ -64,7 +64,7 @@ if (run / "attack_summary.csv").exists():
                 name=f"{'Unconstrained' if mode == 'single' else 'Dependency-constrained'} · "
                      f"{'explanation-directed' if pol == 'guided' else 'random walk'}",
                 hovertemplate="%{x}<br>%{y:.4f}<extra>%{fullData.name}</extra>"))
-    fig.update_layout(**get_dark_plotly_layout(), height=420, scattermode="group",
+    fig.update_layout(get_dark_plotly_layout(), height=420, scattermode="group",
                       yaxis_title="Mean over records (95% CI)", legend=dict(orientation="h", y=-0.2))
     st.plotly_chart(fig, width="stretch")
     if (run / "attack_contrasts.csv").exists():

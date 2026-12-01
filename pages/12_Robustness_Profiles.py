@@ -40,7 +40,15 @@ def load_run(path: str, metric: str):
         read("change_size_bins.csv"), read("change_size_summary.csv")
 
 
-runs = sorted([f.parent for f in REPORTS_DIR.rglob("run_metadata.json")],
+def _is_profile_run(f: Path) -> bool:
+    """Only robustness-profile runs (run_robustness_profiles); other experiments also write run_metadata.json."""
+    try:
+        return "n_candidates_logged" in json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+
+
+runs = sorted([f.parent for f in REPORTS_DIR.rglob("run_metadata.json") if _is_profile_run(f)],
               key=lambda d: d.stat().st_mtime, reverse=True) if REPORTS_DIR.exists() else []
 if not runs:
     st.info(

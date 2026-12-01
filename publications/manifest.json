@@ -34,8 +34,8 @@
   "experiments/summarize_seeds.py": "8e8ce9161be0f3811a3686f05c46c48f0e099e6d345c913f5237fe1e66ce10e8",
   "pages/10_Research_Report.py": "76b4dac54aad3c1bc552bcc790a84ecc931256d1a5ba0fd30910fb988ee902f6",
   "pages/11_About_Project.py": "507614f2a87f561bd64a582740bf90f9ce7c1ccb6444acb61ad9b668e7152469",
-  "pages/12_Robustness_Profiles.py": "49053f55036e88d5ca24dcc4e827adc62476551cf19bb07e5f19b6b3ee0e4705",
-  "pages/13_Gap_Extensions.py": "2a53f01d58665241b72c23f362502e67c6cfb82c4ce2d7d10eddaffd7a203b8b",
+  "pages/12_Robustness_Profiles.py": "14e8a8bbd07e42b9ef68d9922614b3640925ff730a91ce2f75512f4eafe6c21e",
+  "pages/13_Gap_Extensions.py": "fbc32016ba49a44cfda09a4414938f9a4adf7ef22d3aafdaa4df4b527eec37a1",
   "pages/1_Dataset_Explorer.py": "329bb4275a4f126d1fa26949c6ea1d2e8af00382bf1fdc2a651c6c3ce49d9e25",
   "pages/2_Preprocessing.py": "047efdc2f7d90e4df7040b46da239a42e2502dad63157b819f05e77412cf04f1",
   "pages/3_Model_Training.py": "a5dc6863c69d815dd9b46b4ae22b4559d803be83dd9e3b85386c43e5374f313a",
@@ -448,5 +448,16 @@
   "tests/test_robustness_profiles.py": "70487fd4899634f7f0101b85e318da6053ab53d4e90e1566cffca395a13cfb3c",
   "tests/test_shap_additivity.py": "875b34c99a9faa8c3c75af0bf4c617f293c3b03cf684618d18ac68c38769e624",
   "tests/test_statistics.py": "56887db0b8fe2d1696b58fdfe4dfa9b42984ffe8ff0a3fc7bf832a6438a22c7b"
- }
+ },
+ "amendments": [
+  {
+   "date": "2026-12-01",
+   "approved_by": "user",
+   "files": [
+    "pages/12_Robustness_Profiles.py",
+    "pages/13_Gap_Extensions.py"
+   ],
+   "reason": "Dashboard display fixes only: page 12 lists only robustness-profile runs; page 13 passes the Plotly layout object correctly. No publication text, result or figure changed."
+  }
+ ]
 }

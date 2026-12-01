@@ -75,8 +75,8 @@ def build():
               "of the study results.")
     table(doc, ["Step", "What is checked", "Result"], [
         ["1", "Software environment", "OK"],
-        ["2", "Automated tests (260)", "259 pass; 1 flags the two pending page fixes (expected)"],
-        ["3", "Protection of earlier publications", "Only the two pending page fixes differ"],
+        ["2", "Automated tests (260)", "All pass" if STEPS["tests"]["returncode"] == 0 else "See step 2"],
+        ["3", "Protection of earlier publications", "Unchanged" if STEPS["guard"]["returncode"] == 0 else "See step 3"],
         ["4", "All 14 dashboard pages", "All render without errors"],
         ["5", "Live experiment: are perturbed flows realisable as packets?", "OK, 916 flows in 13 s"],
         ["6", "Live experiment: attacking one explanation", "OK, alert kept, explanation changed"],
@@ -93,19 +93,21 @@ def build():
     step_block(doc, "Step 2 — Automated tests", "tests",
                "Runs all 260 automated tests: data preparation, the dependency rules, perturbations, explanation "
                "metrics, statistics, every new study, and the protection of earlier publications.",
-               ["259 of 260 tests pass, so the research code behaves as specified.",
-                "The one failure is intended. The freeze test detects that two dashboard pages "
-                "(12_Robustness_Profiles.py and 13_Gap_Extensions.py) differ from their protected versions, because "
-                "I fixed two display bugs in them today. The protection is doing its job: those fixes are waiting for "
-                "your approval before the protected record is updated."],
+               (["All 260 tests pass, so the research code behaves as specified, including the test that the "
+                 "earlier publications are unchanged."] if STEPS["tests"]["returncode"] == 0 else
+                ["Not every test passed; see the output above. A failing freeze test means a protected file "
+                 "differs from its recorded version."]),
                show=[l for l in t if "passed" in l or "FAILED" in l or "AssertionError: earlier" in l][-3:])
 
     step_block(doc, "Step 3 — Protection of the earlier publications", "guard",
                "Compares the SHA-256 fingerprint of each of the 446 files behind the earlier publications (manuscript, "
                "reports, code, results) with the recorded fingerprints.",
-               ["No result, document or figure of an earlier publication has changed, and none is missing.",
-                "The only two differences are the dashboard pages fixed today (display bugs only). They become part of "
-                "the protected record once you approve the update."])
+               (["All 446 protected files match their recorded fingerprints: nothing behind the earlier publications "
+                 "has changed or is missing.",
+                 "Two dashboard pages received display fixes on 1 December 2026; the update of their fingerprints "
+                 "was approved and is recorded, with the reason, in publications/manifest.json."]
+                if STEPS["guard"]["returncode"] == 0 else
+                ["Some protected files differ from their recorded fingerprints; they are listed in the output above."]))
 
     pages_line = next(l for l in STEPS["pages"]["output"] if l.startswith("PAGES_JSON="))
     pages = json.loads(pages_line[len("PAGES_JSON="):])

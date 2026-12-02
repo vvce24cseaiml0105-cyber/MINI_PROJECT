@@ -184,7 +184,7 @@ def build():
 
     doc.add_heading("How to show it live", level=1)
     for b in ["Open a terminal in the project folder and run:  python -m streamlit run app.py",
-              "In the browser (http://localhost:8501): open Research Report, Robustness Profiles and Gap Extensions "
+              "In the browser (http://localhost:8080): open Research Report, Robustness Profiles and Gap Extensions "
               "for the saved results.",
               "For the interactive pipeline: on the home page load data (upload a CSV or generate demo data), then go "
               "through pages 1 to 9 in order.",

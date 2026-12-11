@@ -1,6 +1,6 @@
 {
-  "n_train_samples": 7821,
-  "n_features": 59,
+  "n_train_samples": 7895,
+  "n_features": 60,
   "feature_names": [
     "Destination Port",
     "Flow Duration",
@@ -44,6 +44,7 @@
     "Packet Length Std",
     "Packet Length Variance",
     "FIN Flag Count",
+    "RST Flag Count",
     "PSH Flag Count",
     "ACK Flag Count",
     "URG Flag Count",
@@ -72,10 +73,10 @@
     "eval_metric": "logloss",
     "tree_method": "hist"
   },
-  "training_duration_seconds": 1.748,
-  "timestamp": "2026-11-23 21:51:44",
+  "training_duration_seconds": 0.506,
+  "timestamp": "2026-12-01 14:28:52",
   "class_distribution": {
-    "benign_0": 3585,
-    "attack_1": 4236
+    "benign_0": 7692,
+    "attack_1": 203
   }
 }
